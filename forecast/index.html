@@ -79,6 +79,8 @@
   #listtbl th.memo2, #listtbl td.memo2 { min-width:240px; white-space:normal; }
   #listtbl input[data-f] { font-family:inherit; font-size:13px; padding:4px 6px; border:1px solid var(--baseline); border-radius:6px; background:var(--page); color:var(--ink-1); width:280px; max-width:70vw; }
   tr.editing td { background:color-mix(in srgb, var(--acc) 8%, var(--surface-1)); }
+  .ov { color:var(--acc2); font-weight:700; border-bottom:1px dotted var(--acc2); }
+  #listtbl select[data-f] { font-family:inherit; font-size:13px; padding:4px 6px; border:1px solid var(--baseline); border-radius:6px; background:var(--page); color:var(--ink-1); }
 </style>
 <div class="viz-root"><div class="wrap">
   <div class="hd">
@@ -121,7 +123,7 @@
     <p class="note">주문 = 12/1 배송 총주문집계 합계수량 · <b>현재고(11:50 기준)</b> = 물류센터 11/29 마감 재고 − 재고마감 다음날~오늘 배송분 주문 + 그 뒤 WMS에 입고 등록된 수량(마이너스면 0, 칸에 마우스를 올리면 계산 내역) · 가용 = 물류센터 11/29 마감 재고 − 재고마감 다음날~오늘 배송분 주문 + 같은 기간 입고예정(WMS 입고 진행 현황) — 마감 재고·출고·입고예정 수량은 계산에만 쓰고 표에는 표시하지 않습니다 · 예상결품 = 주문 − 가용(가용이 마이너스면 0으로 보고 주문수량까지만).
     <b>입고예정(공급일 대비)</b>은 재고마감 다음날부터 공급일 뒤 2주까지의 WMS 입고예정을 날짜별로 공급일(12/1)과 대조한 것입니다 — <span class="pill ok">반영</span> 공급일 전 입고(가용 포함) · <span class="pill ok">당일</span> 공급일 당일 냉장·상온(가용 포함) · <span class="pill warn">당일·냉동</span> 다음날부터 피킹이라 제외 · <span class="pill bad">+n일</span> 공급일보다 n일 늦어 이번 공급엔 못 씀 · <b>미등록!</b> 예정일이 지났는데 WMS 입고 등록이 없음. 결품 품목은 "충당 가능일"(입고예정을 날짜순으로 더해 주문을 처음 채우는 날)을 비고에 둡니다. "없음"은 그 기간에 잡힌 입고가 없다는 뜻입니다.
     <b>공급일 당일 입고예정</b>은 냉장·상온 품목이면 가용에 넣고, 냉동 품목은 전날까지 입고돼야 피킹이 가능해 넣지 않습니다(비고에 표시). "재고행 없음"은 종합수불부에 해당 품목 행이 없어 재고 0으로 본 경우입니다.
-    <b>메모(팀 입력)</b> = ✏️로 품목별 메모(확인 내용·대체 안내·조치)를 넣으면 예상결품 전용 팀 공유파일(Z: 결품 폴더 예상결품_공유데이터.json)에 공급일·생활재번호로 저장되고 「팀 입력」으로 표시됩니다(결품보고 공유파일과는 별도). 공유 연결은 PC Edge/Chrome에서 [📡 공유 연결] 1회, 미연결·휴대폰은 웹 사본(10분마다 갱신)을 읽고 내 메모는 브라우저에 보관합니다.</p>
+    <b>편집(✏️)</b> = 행의 모든 칸(담당·생활재명·주문·현재고·가용·예상결품·입고예정·판정·보관·비고·메모)을 직접 고칠 수 있습니다. 고친 값은 예상결품 전용 팀 공유파일(Z: 결품 폴더 예상결품_공유데이터.json)에 공급일·생활재번호로 저장되고(결품보고 공유파일과는 별도) <span class="ov">초록 굵은 글씨</span>로 표시되며(마우스를 올리면 자동값), 위 KPI·차트·필터·CSV에도 그대로 반영됩니다. 결품률은 주문·예상결품에서 자동 계산. 칸을 비우거나 「자동값으로」를 누르면 자동 수집값으로 돌아갑니다. 공유 연결은 PC Edge/Chrome에서 [📡 공유 연결] 1회, 미연결·휴대폰은 웹 사본(10분마다 갱신)을 읽고 내 편집은 브라우저에 보관합니다.</p>
   </section>
 </div></div>
 <div id="tip"></div>
@@ -132,43 +134,63 @@ var R = P.R, rows = R.rows, hist = P.hist;
 var $ = function (id) { return document.getElementById(id); };
 </script>
 <script>
-/* 예상결품 대시보드 — 품목별 「메모(팀 입력)」 편집 + 팀 공유 (2026-11-30 팀장 지시: 결품보고처럼 대시보드에서 직접 수정)
-   · 메모는 예상결품 전용 공유파일(Z: 결품 폴더 「예상결품_공유데이터.json」)에 공급일·생활재번호로 저장한다 — 결품보고 공유파일과 별도라 결품 통계에 섞이지 않는다.
+/* 예상결품 대시보드 — 품목별 행 편집(담당·생활재명·주문·현재고·가용·예상결품·입고예정·판정·보관·비고·메모) + 팀 공유
+   (2026-11-30 팀장 지시: 결품보고처럼 대시보드에서 직접 수정. 처음엔 메모 한 칸 → 같은 날 "해당 품목의 항목 전체를 수정" 지시로 모든 칸으로 확대)
+   · 편집값은 예상결품 전용 공유파일(Z: 결품 폴더 「예상결품_공유데이터.json」)에 공급일·생활재번호로 저장 — 결품보고 공유파일과 별도라 결품 통계에 섞이지 않는다.
+   · 자동 수집값은 r._auto에 남기고, 팀 편집값(공유)과 내 미전송 편집을 그 위에 덮어 화면·KPI·차트·필터·CSV에 모두 반영한다. 빈 값으로 저장하면 그 칸은 자동값으로 돌아간다.
    · 공유 연결(File System Access API, PC Edge/Chrome)의 파일 핸들은 결품보고와 같은 IndexedDB(gyeolpum_share)에 'fc_handle'로 보관.
-     연결이 없으면 웹 사본(data/forecast_share.json, 10분 동기화)을 읽어 팀 메모를 보여 주고, 내 편집은 브라우저(localStorage)에 보관했다가 연결되면 자동 전송한다.
-   · gyeolpum_forecast_html.js가 본문 스크립트 앞에 <script>로 끼워 넣는다(템플릿 리터럴 밖이라 백슬래시 그대로. 백틱·${ 는 쓰지 않는다). R·rows·render는 본문 스크립트의 전역을 쓴다. */
+     연결이 없으면 웹 사본(data/forecast_share.json, 10분 동기화)을 읽어 팀 편집을 보여 주고, 내 편집은 브라우저(localStorage)에 보관했다가 연결되면 자동 전송한다.
+   · gyeolpum_forecast_html.js가 본문 스크립트 앞에 <script>로 끼워 넣는다(템플릿 리터럴 밖이라 백슬래시 그대로. 백틱·${ 는 쓰지 않는다). R·rows·render·md·fmtN은 본문 스크립트의 전역을 쓴다. */
 var SHARE_URL = 'https://sangyoung7730.github.io/gyeolpum-dashboard/data/forecast_share.json';
 var SHARE_FILE = '예상결품_공유데이터.json';
-var EDIT_FIELDS = ['memo'];
+var MGRS = ['박상영', '임준혁', '이종원', '김한슬', '안민우'];
+var JUDGES = ['결품', '여유부족', '충분', '충분 · 당일입고', '산지직송'];
+var NUM_FIELDS = ['order', 'cur', 'avail', 'short'];
+var EDIT_FIELDS = ['mgr', 'nm', 'order', 'cur', 'avail', 'short', 'insText', 'judge', 'store', 'note', 'memo'];
+var FIELD_LABEL = { mgr: '담당', nm: '생활재명', order: '주문', cur: '현재고', avail: '가용', short: '예상결품', insText: '입고예정', judge: '판정', store: '보관', note: '비고', memo: '메모' };
 var keyOf = function (e) { return e.date + '|' + (+e.no); };
 var fkey = function (r) { return R.공급일 + '|' + (+r.code); };
 var esc = function (s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); };
-var SHARED = {};                       // 공유파일(또는 웹 사본)의 팀 메모: key → entry
-var PENDING = {};                      // 아직 공유파일에 못 쓴 내 편집: key → {memo, updatedAt}
-var PKEY = 'gyeolpum_fc_pending_v1';
+var SHARED = {};                       // 공유파일(또는 웹 사본)의 팀 편집: key → entry
+var PENDING = {};                      // 아직 공유파일에 못 쓴 내 편집: key → {필드..., updatedAt}
+var PKEY = 'gyeolpum_fc_pending_v2';
 try { PENDING = JSON.parse(localStorage.getItem(PKEY) || '{}') || {}; } catch (e) { PENDING = {}; }
 function savePending() { try { localStorage.setItem(PKEY, JSON.stringify(PENDING)); } catch (e) {} }
 var shareHandle = null, shareState = '미연결', sharedAt = null, retryT = null, retryN = 0;
 
-/* 표시용: 팀 메모(공유) 위에 내 미전송 편집을 덮는다 */
-function memoOf(r) {
-  var k = fkey(r), s = SHARED[k], p = PENDING[k], o = { memo: '', pending: false, teamId: null, updatedAt: null };
-  if (s) { o.memo = s.memo || ''; o.teamId = s.id; o.updatedAt = s.updatedAt || null; }
-  if (p) { o.memo = p.memo || ''; o.pending = true; }
-  return o;
+/* ── 덮어쓰기: 자동값(_auto) 위에 팀 편집(공유) → 내 미전송 편집 ── */
+function autoJudge(r) { return r.direct ? '산지직송' : r.short > 0 ? '결품' : r.savedByDeli ? '충분 · 당일입고' : r.tight ? '여유부족' : '충분'; }
+function ovOf(r) { var k = fkey(r), s = SHARED[k], p = PENDING[k], o = {}, has = false;
+  if (s) { EDIT_FIELDS.forEach(function (f) { if (s[f] !== undefined && s[f] !== '' && s[f] !== null) { o[f] = s[f]; has = true; } }); o._teamId = s.id; o._updatedAt = s.updatedAt || null; }
+  if (p) { EDIT_FIELDS.forEach(function (f) { if (p[f] !== undefined && p[f] !== '' && p[f] !== null) { o[f] = p[f]; has = true; } else if (p[f] === '' && o[f] !== undefined) { delete o[f]; } }); o._pending = true; }
+  o._has = has; return o; }
+function applyOverrides() {
+  if (typeof rows === 'undefined') return;
+  rows.forEach(function (r) {
+    if (!r._auto) { r._auto = {}; ['mgr', 'nm', 'order', 'cur', 'avail', 'short', 'store', 'rate', 'tight', 'savedByDeli'].forEach(function (f) { r._auto[f] = r[f]; }); r._auto.judge = autoJudge(r); }
+    ['mgr', 'nm', 'order', 'cur', 'avail', 'short', 'store', 'rate', 'tight', 'savedByDeli'].forEach(function (f) { r[f] = r._auto[f]; });
+    var o = ovOf(r); r.ov = o; r.edited = {}; r.insText = ''; r.note = ''; r.memo = '';
+    EDIT_FIELDS.forEach(function (f) { if (o[f] === undefined) return; r.edited[f] = true;
+      if (NUM_FIELDS.indexOf(f) >= 0) { var v = +String(o[f]).replace(/[^0-9.\-]/g, ''); if (!isNaN(v)) r[f] = v; } else r[f] = o[f]; });
+    if (r.edited.order || r.edited.short) { r.rate = r.order ? Math.min(1, r.short / r.order) : 0; }
+    if (r.edited.avail || r.edited.order) { r.tight = r.short === 0 && r.order > 0 && r.avail < r.order * 1.2; }
+    var j = o.judge || autoJudge(r); r.judge = j;
+    r.isDirect = j === '산지직송'; r.isShort = j === '결품'; r.isSaved = j === '충분 · 당일입고'; r.isTight = j === '여유부족';
+    if (r.isShort && !(r.short > 0) && !r.edited.short) r.short = Math.max(0, r.order - Math.max(0, r.avail)) || r.short;   // 판정만 '결품'으로 바꾼 경우 부족수량은 주문−가용
+  });
 }
 function setShareStatus(txt, ok) { var el = $('share-status'); if (!el) return; el.textContent = txt; el.style.color = ok ? 'var(--acc2)' : 'var(--warn)'; }
 function pendingCount() { return Object.keys(PENDING).length; }
-function sharedCountToday() { var n = 0; Object.keys(SHARED).forEach(function (k) { if (k.indexOf(R.공급일 + '|') === 0 && SHARED[k].memo) n++; }); return n; }
+function sharedCountToday() { var n = 0; Object.keys(SHARED).forEach(function (k) { if (k.indexOf(R.공급일 + '|') === 0) n++; }); return n; }
 function refreshStatus() {
   var n = pendingCount();
-  if (shareHandle && shareState === '연결') setShareStatus('📡 공유 연결됨 · 팀 메모 ' + Object.keys(SHARED).length + '건(이번 공급일 ' + sharedCountToday() + '건)' + (n ? ' · 미전송 ' + n + '건(자동 재전송)' : ''), true);
-  else if (sharedAt) setShareStatus('🌐 웹 사본 기준(팀 메모 ' + fmtWhen(sharedAt) + ' 저장분)' + (n ? ' · 내 편집 ' + n + '건은 브라우저에만 있음 — [📡 공유 연결] 후 자동 전송' : ''), !n);
+  if (shareHandle && shareState === '연결') setShareStatus('📡 공유 연결됨 · 팀 편집 ' + Object.keys(SHARED).length + '건(이번 공급일 ' + sharedCountToday() + '건)' + (n ? ' · 미전송 ' + n + '건(자동 재전송)' : ''), true);
+  else if (sharedAt) setShareStatus('🌐 웹 사본 기준(팀 편집 ' + fmtWhen(sharedAt) + ' 저장분)' + (n ? ' · 내 편집 ' + n + '건은 브라우저에만 있음 — [📡 공유 연결] 후 자동 전송' : ''), !n);
   else setShareStatus('공유 미연결' + (n ? ' · 내 편집 ' + n + '건 브라우저 보관 중' : ''), false);
 }
 function fmtWhen(iso) { try { return new Date(iso).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }); } catch (e) { return ''; } }
-function indexShared(obj) { SHARED = {}; (obj && obj.entries || []).forEach(function (e) { if (e && e.date && e.no != null) { var k = keyOf(e), cur = SHARED[k]; if (!cur || String(e.updatedAt || '') >= String(cur.updatedAt || '')) SHARED[k] = e; } }); sharedAt = obj && obj.savedAt || null; }
-function allRowsRaw() { return (typeof rows === 'undefined' ? [] : rows).map(function (r) { return { date: R.공급일, week: R.주차, mgr: r.mgr || '', no: +r.code, name: r.nm, order: r.order || 0, short: r.short || 0 }; }); }
+function indexShared(obj) { SHARED = {}; (obj && obj.entries || []).forEach(function (e) { if (e && e.date && e.no != null) { var k = keyOf(e), cur = SHARED[k]; if (!cur || String(e.updatedAt || '') >= String(cur.updatedAt || '')) SHARED[k] = e; } }); sharedAt = obj && obj.savedAt || null; applyOverrides(); }
+function allRowsRaw() { return (typeof rows === 'undefined' ? [] : rows).map(function (r) { var a = r._auto || r; return { date: R.공급일, week: R.주차, mgr: a.mgr || '', no: +r.code, name: a.nm, auto: { order: a.order || 0, cur: a.cur || 0, avail: a.avail || 0, short: a.short || 0, judge: a.judge || autoJudge(r), store: a.store || '' } }; }); }
 
 /* ── 공유파일(File System Access) ── */
 function idbOpen() { return new Promise(function (res) { try { var rq = indexedDB.open('gyeolpum_share', 1); rq.onupgradeneeded = function () { rq.result.createObjectStore('kv'); }; rq.onsuccess = function () { res(rq.result); }; rq.onerror = function () { res(null); }; } catch (e) { res(null); } }); }
@@ -176,7 +198,7 @@ function idbGet(key) { return idbOpen().then(function (db) { if (!db) return nul
 function idbPut(key, val) { return idbOpen().then(function (db) { if (!db) return; return new Promise(function (res) { var tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').put(val, key); tx.oncomplete = function () { res(); }; tx.onerror = function () { res(); }; }); }); }
 function ensurePermission(interactive) { if (!shareHandle) return Promise.resolve(false); return shareHandle.queryPermission({ mode: 'readwrite' }).then(function (p) { if (p === 'granted') return true; if (!interactive) return false; return shareHandle.requestPermission({ mode: 'readwrite' }).then(function (q) { return q === 'granted'; }); }).catch(function () { return false; }); }
 function readShared() { return shareHandle.getFile().then(function (f) { return f.text(); }).then(function (t) { var o = JSON.parse(t || '{}'); if (!o.entries) o.entries = []; if (!o.deleted) o.deleted = []; return o; }); }
-/* 내 편집을 원격 데이터에 반영 — 같은 공급일·생활재번호가 있으면 그 건을 고치고(최근 수정 우선), 없으면 새 건으로 추가 */
+/* 내 편집을 원격 데이터에 반영 — 같은 공급일·생활재번호가 있으면 그 건을 고치고(최근 수정 우선), 없으면 새 건으로 추가. 빈 문자열 = 그 칸은 자동값으로 */
 function applyPending(remote, pending, todayRows) {
   var byKey = {}; remote.entries.forEach(function (e, i) { if (e && e.date && e.no != null) byKey[keyOf(e)] = i; });
   var changed = 0;
@@ -184,8 +206,8 @@ function applyPending(remote, pending, todayRows) {
     var p = pending[k], i = byKey[k];
     if (i != null) { var cur = remote.entries[i]; if (String(cur.updatedAt || '') > String(p.updatedAt || '')) return; EDIT_FIELDS.forEach(function (f) { if (p[f] !== undefined) cur[f] = p[f]; }); cur.updatedAt = p.updatedAt; changed++; return; }
     var base = (todayRows || []).filter(function (e) { return keyOf(e) === k; })[0] || {}; var d = k.split('|');
-    var n = { id: 'fc-' + d[0].replace(/-/g, '') + '-' + d[1], date: d[0], week: base.week || '', mgr: base.mgr || '', no: +d[1], name: base.name || '', order: base.order || 0, short: base.short || 0, memo: '', updatedAt: p.updatedAt };
-    EDIT_FIELDS.forEach(function (f) { if (p[f] !== undefined) n[f] = p[f]; });
+    var n = { id: 'fc-' + d[0].replace(/-/g, '') + '-' + d[1], date: d[0], week: base.week || '', no: +d[1], name: base.name || '', autoMgr: base.mgr || '', auto: base.auto || {}, updatedAt: p.updatedAt };
+    EDIT_FIELDS.forEach(function (f) { n[f] = p[f] !== undefined ? p[f] : ''; });
     remote.entries.push(n); changed++;
   });
   return changed;
@@ -193,7 +215,7 @@ function applyPending(remote, pending, todayRows) {
 function syncShared(isRetry) {
   if (!shareHandle) return Promise.resolve(false);
   return ensurePermission(false).then(function (ok) {
-    if (!ok) { shareState = '허용 필요'; showBanner('📡 공유파일 접근을 다시 허용해 주세요 (브라우저를 새로 열면 매번 필요). 허용하면 미전송 메모도 자동 전송됩니다.', '허용하고 재연결', connectShare); refreshStatus(); return false; }
+    if (!ok) { shareState = '허용 필요'; showBanner('📡 공유파일 접근을 다시 허용해 주세요 (브라우저를 새로 열면 매번 필요). 허용하면 미전송 편집도 자동 전송됩니다.', '허용하고 재연결', connectShare); refreshStatus(); return false; }
     return readShared().then(function (remote) {
       var n = applyPending(remote, PENDING, allRowsRaw());
       if (!n) { indexShared(remote); shareState = '연결'; hideBanner(); refreshStatus(); render(); return true; }
@@ -202,12 +224,12 @@ function syncShared(isRetry) {
         .then(function () { PENDING = {}; savePending(); retryN = 0; indexShared(remote); shareState = '연결'; hideBanner(); refreshStatus(); render(); toast('공유 저장 완료 — 팀 모두의 예상결품 대시보드에 반영됩니다'); return true; });
     });
   }).catch(function (e) {
-    retryN++; shareState = '오류'; setShareStatus('공유 저장 실패(' + (e && e.message || e) + ') — 메모는 브라우저에 보관, ' + (retryN < 40 ? '30초 뒤 재시도' : '재시도 중단 · [📡 공유 연결] 다시 누르기'), false);
+    retryN++; shareState = '오류'; setShareStatus('공유 저장 실패(' + (e && e.message || e) + ') — 편집은 브라우저에 보관, ' + (retryN < 40 ? '30초 뒤 재시도' : '재시도 중단 · [📡 공유 연결] 다시 누르기'), false);
     clearTimeout(retryT); if (retryN < 40) retryT = setTimeout(function () { syncShared(true); }, 30000); return false;
   });
 }
 function pickShare() {
-  if (!window.showOpenFilePicker) { toast('이 브라우저(휴대폰 등)는 공유 저장을 지원하지 않습니다 — PC의 Edge/Chrome에서 열어 주세요. 메모는 이 브라우저에 보관됩니다.'); return Promise.resolve(); }
+  if (!window.showOpenFilePicker) { toast('이 브라우저(휴대폰 등)는 공유 저장을 지원하지 않습니다 — PC의 Edge/Chrome에서 열어 주세요. 편집은 이 브라우저에 보관됩니다.'); return Promise.resolve(); }
   return window.showOpenFilePicker({ types: [{ description: '예상결품 공유데이터', accept: { 'application/json': ['.json'] } }] }).then(function (hs) { shareHandle = hs[0]; if (shareHandle.name && shareHandle.name !== SHARE_FILE) { toast('선택한 파일이 「' + SHARE_FILE + '」이 아닙니다: ' + shareHandle.name); } return idbPut('fc_handle', shareHandle); }).then(function () { return ensurePermission(true); }).then(function (ok) { if (!ok) { setShareStatus('공유파일 권한이 거부되었습니다', false); return; } return syncShared(); }).catch(function (e) { if (e && e.name !== 'AbortError') setShareStatus('공유 연결 실패: ' + (e.message || e), false); });
 }
 function connectShare() { if (shareHandle) return ensurePermission(true).then(function (ok) { if (ok) return syncShared(); return pickShare(); }); return pickShare(); }
@@ -216,30 +238,49 @@ function showBanner(msg, btnLabel, action) { var b = $('share-banner'); if (!b) 
 function hideBanner() { var b = $('share-banner'); if (b) b.style.display = 'none'; }
 function toast(m) { var t = $('toast'); if (!t) return; t.textContent = m; t.style.opacity = '1'; clearTimeout(t._h); t._h = setTimeout(function () { t.style.opacity = '0'; }, 2600); }
 
-/* ── 행 편집 UI (메모 한 칸) ── */
+/* ── 행 편집 UI ── */
 var editingKey = null;
-function startEdit(k) { editingKey = k; render(); var el = document.querySelector('#listtbl tr[data-ek="' + k + '"] input[data-f="memo"]'); if (el) { el.focus(); el.select(); } }
+function startEdit(k) { editingKey = k; render(); var el = document.querySelector('#listtbl tr[data-ek="' + k + '"] [data-f]'); if (el) el.focus(); }
 function cancelEdit() { editingKey = null; render(); }
 function saveEdit(k) {
-  var el = document.querySelector('#listtbl tr[data-ek="' + k + '"] input[data-f="memo"]'); if (!el) return;
-  var p = { memo: el.value.trim(), updatedAt: new Date().toISOString() };
-  PENDING[k] = p; savePending(); editingKey = null; render();
+  var tr = document.querySelector('#listtbl tr[data-ek="' + k + '"]'); if (!tr) return;
+  var p = { updatedAt: new Date().toISOString() };
+  EDIT_FIELDS.forEach(function (f) { var el = tr.querySelector('[data-f="' + f + '"]'); if (!el) return; var v = el.value.trim(); if (el.dataset.auto !== undefined && v === el.dataset.auto) v = ''; p[f] = v; });   // 자동값과 같으면 덮어쓰기 없음
+  PENDING[k] = p; savePending(); editingKey = null; applyOverrides(); render();
   if (shareHandle) { syncShared(); } else { refreshStatus(); toast(window.showOpenFilePicker ? '브라우저에 저장됨 — 팀과 공유하려면 [📡 공유 연결]' : '브라우저에 저장됨 (휴대폰은 팀 공유 불가)'); }
 }
-/* render()가 행마다 호출 */
-function editCell(k, m) { if (editingKey === k) return '<td class="l nw"><button class="btn xs" data-act="save" data-ek="' + k + '">저장</button> <button class="btn xs" data-act="cancel">취소</button></td>'; return '<td class="l nw"><button class="btn xs" data-act="edit" data-ek="' + k + '" title="메모 입력·수정 (팀 공유)">✏️</button></td>'; }
-function memoCell(k, m) {
-  if (editingKey === k) return '<td class="l memo2"><input data-f="memo" value="' + esc(m.memo) + '" placeholder="메모 (예: 산지 확인 중 · 대체품 안내)" maxlength="300"></td>';
-  return '<td class="l memo2">' + (m.memo ? esc(m.memo) : '<span class="sm">—</span>') + (m.pending ? ' <span class="sm" style="color:var(--warn)">미전송</span>' : (m.teamId && m.memo ? ' <span class="sm" style="color:var(--acc2)">팀 입력' + (m.updatedAt ? ' ' + fmtWhen(m.updatedAt) : '') + '</span>' : '')) + '</td>';
-}
-document.addEventListener('click', function (ev) { var b = ev.target.closest('#listtbl button[data-act]'); if (!b) return; ev.preventDefault(); if (b.dataset.act === 'edit') startEdit(b.dataset.ek); else if (b.dataset.act === 'save') saveEdit(b.dataset.ek); else cancelEdit(); });
+function resetEdit(k) { var p = { updatedAt: new Date().toISOString() }; EDIT_FIELDS.forEach(function (f) { p[f] = ''; }); PENDING[k] = p; savePending(); editingKey = null; applyOverrides(); render(); if (shareHandle) syncShared(); else { refreshStatus(); toast('자동값으로 되돌림 (브라우저 보관)'); } }
+function selOpts(list, cur) { var arr = list.slice(); if (cur && arr.indexOf(cur) < 0) arr.unshift(cur); return '<option value=""></option>' + arr.map(function (v) { return '<option' + (v === cur ? ' selected' : '') + '>' + esc(v) + '</option>'; }).join(''); }
+function inp(f, val, auto, extra) { return '<input data-f="' + f + '" value="' + esc(val) + '" data-auto="' + esc(auto) + '" title="자동값: ' + esc(auto === '' ? '(없음)' : auto) + ' — 비우면 자동값' + '"' + (extra || '') + '>'; }
+/* 편집 중인 행의 각 칸 — 자동값을 data-auto로 두고, 같으면 저장 때 덮어쓰기 없음 */
+function editRowCells(r) { var a = r._auto || {}; var cur = function (f, dflt) { return r.ov && r.ov[f] !== undefined ? r.ov[f] : dflt; };
+  return {
+    mgr: '<td class="l"><select data-f="mgr" data-auto="' + esc(a.mgr || '') + '">' + selOpts(MGRS, cur('mgr', a.mgr || '')) + '</select></td>',
+    nm: '<td class="l nmc">' + inp('nm', cur('nm', a.nm || ''), a.nm || '', ' style="width:210px"') + ' <span style="font-size:11.5px;color:var(--ink-3)">' + r.code + '</span></td>',
+    order: '<td>' + inp('order', cur('order', a.order), String(a.order == null ? '' : a.order), ' type="number" min="0" style="width:72px"') + '</td>',
+    cur: '<td>' + inp('cur', cur('cur', a.cur), String(a.cur == null ? '' : a.cur), ' type="number" min="0" style="width:72px"') + '</td>',
+    avail: '<td>' + inp('avail', cur('avail', a.avail), String(a.avail == null ? '' : a.avail), ' type="number" style="width:72px"') + '</td>',
+    short: '<td>' + inp('short', cur('short', a.short), String(a.short == null ? '' : a.short), ' type="number" min="0" style="width:72px"') + '</td>',
+    rate: '<td class="dim">자동</td>',
+    insText: '<td class="l">' + inp('insText', cur('insText', ''), '', ' placeholder="예: 12/5 100 입고예정" style="width:170px"') + '</td>',
+    judge: '<td class="l"><select data-f="judge" data-auto="' + esc(a.judge || '') + '">' + selOpts(JUDGES, cur('judge', a.judge || '')) + '</select></td>',
+    store: '<td>' + inp('store', cur('store', a.store || ''), a.store || '', ' style="width:80px"') + '</td>',
+    note: '<td class="l memo">' + inp('note', cur('note', ''), '', ' placeholder="비고(비우면 자동 비고)" style="width:260px"') + '</td>',
+    memo: '<td class="l memo2">' + inp('memo', cur('memo', ''), '', ' placeholder="메모 (예: 산지 확인 중 · 대체품 안내)" maxlength="300" style="width:260px"') + '</td>'
+  }; }
+function editCell(r) { var k = fkey(r); if (editingKey === k) return '<td class="l nw"><button class="btn xs" data-act="save" data-ek="' + k + '">저장</button> <button class="btn xs" data-act="cancel">취소</button><br><button class="btn xs" data-act="reset" data-ek="' + k + '" title="이 품목의 편집값을 모두 지우고 자동 수집값으로" style="margin-top:4px">자동값으로</button></td>';
+  var tag = r.ov && r.ov._pending ? '<br><span class="sm" style="color:var(--warn)">미전송</span>' : (r.ov && r.ov._has ? '<br><span class="sm" style="color:var(--acc2)" title="' + esc(Object.keys(r.edited || {}).map(function (f) { return FIELD_LABEL[f]; }).join('·')) + ' 팀 입력' + (r.ov._updatedAt ? ' ' + fmtWhen(r.ov._updatedAt) : '') + '">팀 입력</span>' : '');
+  return '<td class="l nw"><button class="btn xs" data-act="edit" data-ek="' + k + '" title="담당·생활재명·주문·현재고·가용·예상결품·입고예정·판정·보관·비고·메모 수정 (팀 공유)">✏️</button>' + tag + '</td>'; }
+/* 표시용: 편집된 칸은 초록 굵게 + 자동값 툴팁 */
+function ovWrap(r, f, html) { if (!r.edited || !r.edited[f]) return html; var a = r._auto ? r._auto[f] : undefined; return '<span class="ov" title="팀 입력 (자동값: ' + esc(a === undefined || a === '' || a === null ? '없음' : a) + ')">' + html + '</span>'; }
+document.addEventListener('click', function (ev) { var b = ev.target.closest('#listtbl button[data-act]'); if (!b) return; ev.preventDefault(); if (b.dataset.act === 'edit') startEdit(b.dataset.ek); else if (b.dataset.act === 'save') saveEdit(b.dataset.ek); else if (b.dataset.act === 'reset') resetEdit(b.dataset.ek); else cancelEdit(); });
 document.addEventListener('keydown', function (ev) { if (!editingKey) return; if (ev.key === 'Escape') cancelEdit(); if (ev.key === 'Enter' && ev.target && ev.target.tagName === 'INPUT') saveEdit(editingKey); });
 $('btn-share').onclick = connectShare;
 /* 시작: 저장된 연결 복구 → 없으면 웹 사본 */
 (function () {
   idbGet('fc_handle').then(function (h) {
-    if (h && h.queryPermission) { shareHandle = h; return ensurePermission(false).then(function (ok) { if (ok) return syncShared(); return loadWebCopy().then(function () { shareState = '허용 필요'; showBanner('📡 공유파일 접근을 다시 허용해 주세요 — 허용하면 팀 메모가 바로 반영되고 내 편집도 전송됩니다.', '허용하고 재연결', connectShare); refreshStatus(); }); }); }
-    return loadWebCopy().then(function () { if (window.showOpenFilePicker) showBanner('📡 메모를 팀과 공유하려면 공유서버(Z:) 결품 폴더의 「' + SHARE_FILE + '」을 한 번만 선택해 주세요. (결품보고 공유파일과는 다른 파일입니다)', '공유파일 연결', connectShare); else showBanner('📱 이 브라우저는 공유 저장을 지원하지 않아 읽기·임시 메모만 됩니다. 팀 공유 입력은 PC Edge/Chrome에서.', '확인', hideBanner); });
+    if (h && h.queryPermission) { shareHandle = h; return ensurePermission(false).then(function (ok) { if (ok) return syncShared(); return loadWebCopy().then(function () { shareState = '허용 필요'; showBanner('📡 공유파일 접근을 다시 허용해 주세요 — 허용하면 팀 편집이 바로 반영되고 내 편집도 전송됩니다.', '허용하고 재연결', connectShare); refreshStatus(); }); }); }
+    return loadWebCopy().then(function () { if (window.showOpenFilePicker) showBanner('📡 편집 내용을 팀과 공유하려면 공유서버(Z:) 결품 폴더의 「' + SHARE_FILE + '」을 한 번만 선택해 주세요. (결품보고 공유파일과는 다른 파일입니다)', '공유파일 연결', connectShare); else showBanner('📱 이 브라우저는 공유 저장을 지원하지 않아 읽기·임시 편집만 됩니다. 팀 공유 입력은 PC Edge/Chrome에서.', '확인', hideBanner); });
   }).catch(function () { loadWebCopy(); });
   setInterval(function () { if (shareHandle && shareState === '연결') syncShared(); else if (!shareHandle) loadWebCopy(); }, 5 * 60 * 1000);
   window.addEventListener('focus', function () { if (shareHandle && shareState === '연결') syncShared(); });
@@ -258,7 +299,7 @@ rows.forEach(function (r) {
   if (r.shortNoDeli === undefined) r.shortNoDeli = Math.max(0, r.order - Math.max(0, r.avail - (r.inDeliUsed || 0)));
   if (r.savedByDeli === undefined) r.savedByDeli = r.short === 0 && (r.inDeliUsed || 0) > 0 && r.shortNoDeli > 0;
 });
-var saveds = rows.filter(function (r) { return r.savedByDeli && !r.direct; });
+applyOverrides();   // 팀 편집값(공유·미전송)을 자동값 위에 덮는다 — 이후 집계는 모두 덮인 값 기준
 
 /* TC(산지발주) 대조 표 — 2026-10-30 팀장 지시 "발주되어 입고예정 수량도 포함" */
 (function () {
@@ -278,19 +319,23 @@ var saveds = rows.filter(function (r) { return r.savedByDeli && !r.direct; });
   $('tctbl').innerHTML = h + '</tbody>';
 })();
 
-/* KPI */
-var shorts = rows.filter(function (r) { return r.short > 0 && !r.direct; });
-var directs = rows.filter(function (r) { return r.direct && r.short > 0; });
-var tights = rows.filter(function (r) { return r.tight && !r.direct; });
+/* KPI — 편집값 반영을 위해 render()마다 다시 그린다 */
 var sum = function (a, k) { return a.reduce(function (p, x) { return p + (x[k] || 0); }, 0); };
 var prev = hist.length >= 2 ? hist[hist.length - 2] : null;
+function renderKpis() {
+var shorts = rows.filter(function (r) { return r.isShort; });
+var directs = rows.filter(function (r) { return r.isDirect && r.short > 0; });
+var tights = rows.filter(function (r) { return r.isTight; });
+var saveds = rows.filter(function (r) { return r.isSaved; });
+var edited = rows.filter(function (r) { return r.ov && r.ov._has; });
 $('kpis').innerHTML = [
   { l: md(R.공급일) + ' 공급 주문', v: fmtN(R.대상품목) + '<small> 품목</small>', c: '주문수량 ' + fmtN(sum(rows, 'order')) + '개 · TC ' + R.TC제외 + '품목 제외' },
-  { l: '예상결품', v: '<span style="color:var(--down)">' + fmtN(shorts.length) + '</span><small> 품목</small>', c: '부족수량 ' + fmtN(sum(shorts, 'short')) + '개' + (prev ? ' · 전일 ' + prev.결품품목 + '품목' : '') },
+  { l: '예상결품', v: '<span style="color:var(--down)">' + fmtN(shorts.length) + '</span><small> 품목</small>', c: '부족수량 ' + fmtN(sum(shorts, 'short')) + '개' + (prev ? ' · 전일 ' + prev.결품품목 + '품목' : '') + (edited.length ? ' · <span style="color:var(--acc2)">팀 편집 ' + edited.length + '품목 반영</span>' : '') },
   { l: '여유 부족 (가용 < 주문×1.2)', v: '<span style="color:var(--warn)">' + fmtN(tights.length) + '</span><small> 품목</small>', c: '내일 결품 위험군' + (directs.length ? ' · 산지직송 ' + directs.length + '품목은 제외' : '') },
   { l: '당일 입고로 결품 면함', v: '<span style="color:var(--acc2)">' + fmtN(saveds.length) + '</span><small> 품목</small>', c: saveds.length ? md(R.공급일) + ' 입고 없으면 부족 ' + fmtN(sum(saveds, 'shortNoDeli')) + '개 · 입고 지연 시 결품' : '당일 입고에 기대는 품목 없음' },
   { l: '재고 기준', v: md(R.재고마감일) + '<small> 마감</small>', c: (R.중간일.length ? R.중간일.map(md).join('·') + ' 출고·입고 반영' : '중간일 없음') },
 ].map(function (k) { return '<div class="card"><span class="lbl">' + k.l + '</span><span class="val">' + k.v + '</span><span class="cmp">' + k.c + '</span></div>'; }).join('');
+}
 $('formula').innerHTML = '<b>가용</b> = 재고(' + md(R.재고마감일) + ' 마감) − ' + (R.중간일.length ? R.중간일.map(md).join('·') + ' 출고주문 + 같은 기간 입고예정' : '0') + ' + ' + md(R.공급일) + ' 당일 입고예정(냉장·상온만, 냉동 제외) &nbsp;·&nbsp; <b>예상결품</b> = ' + md(R.공급일) + ' 주문 − 가용(가용이 마이너스면 0으로 봄) &nbsp;·&nbsp; 0보다 큰 품목만 결품으로 집계';
 
 /* 필터 옵션 */
@@ -302,9 +347,9 @@ opt('flt-cat', Array.from(new Set(rows.map(function (r) { return r.cat || '미�
 function filtered() {
   var m = $('flt-mgr').value, s = $('flt-store').value, c = $('flt-cat').value;
   return rows.filter(function (r) {
-    if (mode === 'short' && (r.short <= 0 || r.direct)) return false;
-    if (mode === 'tight' && (r.direct || !(r.short > 0 || r.tight))) return false;
-    if (mode === 'saved' && (r.direct || !r.savedByDeli)) return false;
+    if (mode === 'short' && !r.isShort) return false;
+    if (mode === 'tight' && !(r.isShort || r.isTight)) return false;
+    if (mode === 'saved' && !r.isSaved) return false;
     if (m && (r.mgr || '미지정') !== m) return false;
     if (s && (r.store || '미지정') !== s) return false;
     if (c && (r.cat || '미지정') !== c) return false;
@@ -334,25 +379,26 @@ function vbar(id, labels, vals, o) {
 }
 
 function render() {
+  renderKpis();
   var f = filtered();
   $('flt-count').textContent = f.length + '건 표시 / 전체 ' + rows.length + '건';
-  var fs = f.filter(function (r) { return r.short > 0 && !r.direct; });
+  var fs = f.filter(function (r) { return r.isShort; });
   var agg = function (key) { var a = {}; fs.forEach(function (r) { var k = r[key] || '미지정'; a[k] = a[k] || { v: 0, q: 0 }; a[k].v++; a[k].q += r.short; });
     return Object.keys(a).map(function (k) { return { label: k, v: a[k].v, q: a[k].q }; }).sort(function (x, y) { return y.v - x.v; }); };
   hbar('c-mgr', agg('mgr'), { vfmt: function (r) { return r.v + '건'; }, tip: function (r) { return r.v + '건 · 부족 ' + fmtN(r.q) + '개'; } });
   hbar('c-store', agg('store'), { color: 'var(--acc2)', vfmt: function (r) { return r.v + '건'; }, tip: function (r) { return r.v + '건 · 부족 ' + fmtN(r.q) + '개'; } });
   vbar('c-hist', hist.map(function (h) { return md(h.공급일); }), hist.map(function (h) { return h.결품품목; }), { tip: function (i) { return hist[i].공급일 + ' · ' + hist[i].결품품목 + '품목 · ' + fmtN(hist[i].결품수량) + '개 (' + hist[i].기준 + ')'; } });
 
-  f.forEach(function (r) { r.memo = memoOf(r).memo || ''; });   // 팀 메모(공유) + 내 미전송 편집 — 정렬·CSV용
   var sorted = f.slice().sort(function (a, b) { var x = a[sortKey], y = b[sortKey]; if (typeof x === 'string') return sortDir * x.localeCompare(y, 'ko'); return sortDir * ((x || 0) - (y || 0)); });
   var arrow = function (k) { return sortKey === k ? '<span class="arr">' + (sortDir > 0 ? '▲' : '▼') + '</span>' : ''; };
   var TH = function (k, label, cls) { return '<th' + (cls ? ' class="' + cls + '"' : '') + ' data-sort="' + k + '" title="클릭하여 정렬">' + label + ' ' + arrow(k) + '</th>'; };
   var trs = sorted.map(function (r) {
-    var cls = r.direct ? '' : (r.short > 0 ? 'short' : (r.tight ? 'tight' : (r.savedByDeli ? 'saved' : '')));
-    var pill = r.direct ? '<span class="pill">산지직송</span>'
-      : r.short > 0 ? '<span class="pill bad">결품 ' + fmtN(r.short) + '</span>'
-      : r.savedByDeli ? '<span class="pill ok" title="당일 입고가 없으면 부족 ' + fmtN(r.shortNoDeli) + '">충분 · 당일입고</span>'
-      : (r.tight ? '<span class="pill warn">여유부족</span>' : '<span class="pill ok">충분</span>');
+    var cls = r.isDirect ? '' : (r.isShort ? 'short' : (r.isTight ? 'tight' : (r.isSaved ? 'saved' : '')));
+    var pill = r.isDirect ? '<span class="pill">산지직송</span>'
+      : r.isShort ? '<span class="pill bad">결품 ' + fmtN(r.short) + '</span>'
+      : r.isSaved ? '<span class="pill ok" title="당일 입고가 없으면 부족 ' + fmtN(r.shortNoDeli) + '">충분 · 당일입고</span>'
+      : (r.isTight ? '<span class="pill warn">여유부족</span>' : '<span class="pill ok">충분</span>');
+    var ek = fkey(r), ed = editingKey === ek, EC = ed ? editRowCells(r) : null;
     var memo = [];
     if (!r.hasStock) memo.push('재고행 없음');
     if (r.inDeli) memo.push(r.frozen ? '당일입고 ' + fmtN(r.inDeli) + ' (냉동 — 미포함)' : '당일입고 ' + fmtN(r.inDeli) + ' 포함' + (r.savedByDeli ? ' · 입고 없으면 부족 ' + fmtN(r.shortNoDeli) : ''));
@@ -363,27 +409,29 @@ function render() {
       var tag = x.judge === '늦음' ? '<span class="pill bad">+' + x.lag + '일</span>' : x.judge === '당일제외' ? '<span class="pill warn">당일·냉동</span>' : x.judge === '당일반영' ? '<span class="pill ok">당일</span>' : '<span class="pill ok">반영</span>';
       return md(x.dt) + ' <span class="dim" style="font-size:11px">(' + fmtN(x.qty) + (x.reg ? '·등록 ' + fmtN(x.reg) : '') + ')</span> ' + tag + (x.overdue ? ' <b style="color:var(--down)">미등록!</b>' : '');
     }).slice(0, 5).join('<br>');
-    var ek = fkey(r), mo = memoOf(r);
-    return '<tr class="' + cls + (editingKey === ek ? ' editing' : '') + '" data-ek="' + ek + '">' + editCell(ek, mo) +
-      '<td class="dim">' + md(R.공급일) + '<br><span style="font-size:11.5px">' + R.주차 + '주</span></td>' +
-      '<td class="dim">' + (r.mgr || '-') + '</td>' +
-      '<td class="l nmc"><b>' + r.nm + '</b> <span style="font-size:11.5px;color:var(--ink-3)">' + r.code + '</span><br><span style="font-size:11.5px;color:var(--ink-3)">' + (r.cat || '') + (r.sub ? ' · ' + r.sub : '') + '</span></td>' +
-      '<td>' + fmtN(r.order) + '<br><span style="font-size:11px;color:var(--ink-3)">매장 ' + fmtN(r.maejang) + ' · 택배 ' + fmtN(r.tb) + '</span></td>' +
-      // 재고·출고·입고 열은 표시하지 않는다 — 가용 계산에는 그대로 쓴다 (팀장 지시 2026-11-24)
-      '<td title="' + md(R.재고마감일) + ' 마감 ' + fmtN(r.stock) + ' − 출고 ' + fmtN(r.oMid) + ' + 입고등록 ' + fmtN(r.regIn) + '">' + fmtN(r.cur) + '</td>' +
-      '<td><b>' + fmtN(r.avail) + '</b></td>' +
-      '<td>' + (r.short > 0 ? '<b style="color:var(--down)">' + fmtN(r.short) + '</b>' : '-') + '</td>' +
-      '<td>' + (r.short > 0 ? (r.rate * 100).toFixed(0) + '%' : '-') + '</td>' +
-      '<td class="l" style="font-size:12px;white-space:nowrap">' + (insCell ? insCell + ((r.ins || []).length > 5 ? '<br><span class="dim">외 ' + ((r.ins || []).length - 5) + '건</span>' : '')
+    var insAuto = (insCell ? insCell + ((r.ins || []).length > 5 ? '<br><span class="dim">외 ' + ((r.ins || []).length - 5) + '건</span>' : '')
         : ((r.nextIns && r.nextIns.length)
           ? r.nextIns.map(function (x) { return md(x.dt) + ' <span class="dim" style="font-size:11px">(' + fmtN(x.qty) + ')</span>'; }).join('<br>')
-          : (r.short > 0 && !r.direct ? '<b style="color:var(--down)">없음</b>' : '<span class="dim">—</span>'))) + '</td>' +
-      '<td class="l">' + pill + '</td>' +
-      '<td class="dim">' + (r.store || '') + '</td>' +
-      '<td class="l dim memo" style="font-size:12px">' + memo.join(' · ') + '</td>' + memoCell(ek, mo) + '</tr>'; }).join('');
+          : (r.isShort ? '<b style="color:var(--down)">없음</b>' : '<span class="dim">—</span>')));
+    var W = function (f, h) { return ovWrap(r, f, h); };
+    return '<tr class="' + cls + (ed ? ' editing' : '') + '" data-ek="' + ek + '">' + editCell(r) +
+      '<td class="dim">' + md(R.공급일) + '<br><span style="font-size:11.5px">' + R.주차 + '주</span></td>' +
+      (ed ? EC.mgr : '<td class="dim">' + W('mgr', esc(r.mgr || '-')) + '</td>') +
+      (ed ? EC.nm : '<td class="l nmc"><b>' + W('nm', esc(r.nm)) + '</b> <span style="font-size:11.5px;color:var(--ink-3)">' + r.code + '</span><br><span style="font-size:11.5px;color:var(--ink-3)">' + (r.cat || '') + (r.sub ? ' · ' + r.sub : '') + '</span></td>') +
+      (ed ? EC.order : '<td>' + W('order', fmtN(r.order)) + '<br><span style="font-size:11px;color:var(--ink-3)">매장 ' + fmtN(r.maejang) + ' · 택배 ' + fmtN(r.tb) + '</span></td>') +
+      // 재고·출고·입고 열은 표시하지 않는다 — 가용 계산에는 그대로 쓴다 (팀장 지시 2026-11-24)
+      (ed ? EC.cur : '<td title="' + md(R.재고마감일) + ' 마감 ' + fmtN(r.stock) + ' − 출고 ' + fmtN(r.oMid) + ' + 입고등록 ' + fmtN(r.regIn) + '">' + W('cur', fmtN(r.cur)) + '</td>') +
+      (ed ? EC.avail : '<td><b>' + W('avail', fmtN(r.avail)) + '</b></td>') +
+      (ed ? EC.short : '<td>' + (r.short > 0 ? W('short', '<b style="color:var(--down)">' + fmtN(r.short) + '</b>') : W('short', '-')) + '</td>') +
+      (ed ? EC.rate : '<td>' + (r.short > 0 ? (r.rate * 100).toFixed(0) + '%' : '-') + '</td>') +
+      (ed ? EC.insText : '<td class="l" style="font-size:12px;white-space:nowrap">' + (r.edited.insText ? W('insText', esc(r.insText)) : insAuto) + '</td>') +
+      (ed ? EC.judge : '<td class="l">' + W('judge', pill) + '</td>') +
+      (ed ? EC.store : '<td class="dim">' + W('store', esc(r.store || '')) + '</td>') +
+      (ed ? EC.note : '<td class="l dim memo" style="font-size:12px">' + (r.edited.note ? W('note', esc(r.note)) : memo.join(' · ')) + '</td>') +
+      (ed ? EC.memo : '<td class="l memo2">' + (r.memo ? W('memo', esc(r.memo)) : '<span class="sm">—</span>') + '</td>') + '</tr>'; }).join('');
   $('listtbl').innerHTML = '<thead><tr><th class="l" style="cursor:default">편집</th>' + TH('code', '날짜', 'l') + TH('mgr', '담당', 'l') + TH('nm', '생활재', 'l') +
     TH('order', '주문') + TH('cur', '현재고<br><span style="font-size:11px;font-weight:600">' + CT + ' 기준</span>') + TH('avail', '가용') + TH('short', '예상결품') + TH('rate', '결품률') + TH('nextInDt', '입고예정(공급일 대비)', 'l') +
-    TH('short', '판정', 'l') + TH('store', '보관') + TH('inDeli', '비고', 'l memo') + TH('memo', '메모(팀 입력)', 'l memo2') + '</tr></thead><tbody>' + trs + '</tbody>';
+    TH('short', '판정', 'l') + TH('store', '보관') + TH('note', '비고', 'l memo') + TH('memo', '메모(팀 입력)', 'l memo2') + '</tr></thead><tbody>' + trs + '</tbody>';
   Array.prototype.forEach.call(document.querySelectorAll('#listtbl th[data-sort]'), function (th) {
     th.onclick = function () { var k = th.dataset.sort; if (sortKey === k) sortDir = -sortDir; else { sortKey = k; sortDir = -1; } render(); }; });
 }
@@ -392,10 +440,10 @@ Array.prototype.forEach.call(document.querySelectorAll('.ctg'), function (b) { b
 ['flt-mgr', 'flt-store', 'flt-cat'].forEach(function (id) { $(id).onchange = render; });
 
 function csvRows() {
-  var head = ['공급일', '담당', '생활재번호', '생활재명', '대분류', '중분류', '주문', '매장', '택배', '현재고(' + CT + ' 기준)', '가용', '예상결품', '결품률', '입고예정(공급일대비)', '충당가능일', '미등록입고', '보관', '당일입고', '재고기준일', '메모(팀 입력)'];
+  var head = ['공급일', '담당', '생활재번호', '생활재명', '대분류', '중분류', '주문', '매장', '택배', '현재고(' + CT + ' 기준)', '가용', '예상결품', '결품률', '입고예정(공급일대비)', '충당가능일', '미등록입고', '판정', '보관', '당일입고', '재고기준일', '비고', '메모(팀 입력)', '팀 편집 칸'];
   var body = filtered().map(function (r) { return [R.공급일, r.mgr, r.code, r.nm, r.cat, r.sub, r.order, r.maejang, r.tb, r.cur, r.avail, r.short, r.short > 0 ? (r.rate * 100).toFixed(0) + '%' : '',
-    (r.ins || []).map(function (x) { return x.dt + '(' + x.qty + (x.judge === '늦음' ? ' +' + x.lag + '일' : x.judge === '당일제외' ? ' 당일냉동제외' : x.judge === '당일반영' ? ' 당일' : x.overdue ? ' 미등록' : ' 반영') + ')'; }).join(' '),
-    r.coverDt || '', r.overdue || 0, r.store, r.inDeli, r.stockDt || '', memoOf(r).memo || '']; });
+    r.edited.insText ? r.insText : (r.ins || []).map(function (x) { return x.dt + '(' + x.qty + (x.judge === '늦음' ? ' +' + x.lag + '일' : x.judge === '당일제외' ? ' 당일냉동제외' : x.judge === '당일반영' ? ' 당일' : x.overdue ? ' 미등록' : ' 반영') + ')'; }).join(' '),
+    r.coverDt || '', r.overdue || 0, r.judge, r.store, r.inDeli, r.stockDt || '', r.note || '', r.memo || '', Object.keys(r.edited || {}).map(function (f) { return FIELD_LABEL[f]; }).join('·')]; });
   return [head].concat(body);
 }
 $('btn-csv').onclick = function () {
