@@ -224,6 +224,7 @@
       </span>
     </div>
     <div class="tblwrap"><table id="listtbl"></table></div>
+    <div id="trash-box" style="display:none"></div>
   </section>
 
   <section class="panel">
@@ -257,10 +258,21 @@ const todayStr = () => dstr(new Date());
 /* ---- 데이터 로드: SEED(내장) vs 로컬 저장분 병합 ---- */
 function normalize(o) {
   if (!o) return null;
-  if (Array.isArray(o)) return { savedAt: null, entries: o, deleted: [] };
-  return { savedAt: o.savedAt || null, entries: o.entries || [], deleted: o.deleted || [] };
+  if (Array.isArray(o)) return { savedAt: null, entries: o, deleted: [], trash: [], restored: [] };
+  return { savedAt: o.savedAt || null, entries: o.entries || [], deleted: o.deleted || [], trash: o.trash || [], restored: o.restored || [] };
 }
 let deletedIds = new Set();
+/* 삭제한 기록 보관(trash: id → 기록+deletedAt)과 복원 시각(restoredAt: id → ISO) — 2026-12-01. 복원이 삭제보다 나중이면 복원이 이긴다 */
+let trash = new Map(), restoredAt = new Map();
+const escT = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+function mergeDeleted(remote) {
+  const rt = new Map((remote.trash || []).filter(t => t && t.id).map(t => [t.id, t]));
+  (remote.restored || []).forEach(r => { if (!r || !r.id) return; const mine = trash.get(r.id); if (mine && mine.deletedAt > r.at) return; if (!restoredAt.get(r.id) || restoredAt.get(r.id) < r.at) restoredAt.set(r.id, r.at); deletedIds.delete(r.id); trash.delete(r.id); });
+  (remote.deleted || []).forEach(id => { const ra = restoredAt.get(id), t = rt.get(id); if (ra && (!t || !t.deletedAt || t.deletedAt <= ra)) return; deletedIds.add(id); });
+  rt.forEach((t, id) => { if (!deletedIds.has(id)) return; const mine = trash.get(id); if (!mine || (t.deletedAt || '') > (mine.deletedAt || '')) trash.set(id, t); });
+}
+const trashList = () => [...trash.values()].filter(t => deletedIds.has(t.id)).sort((a, b) => (b.deletedAt || '').localeCompare(a.deletedAt || '')).slice(-300);
+const restoredList = () => [...restoredAt].map(([id, at]) => ({ id, at })).slice(-300);
 function mergeEntries(base, override) {   // 같은 id는 updatedAt이 더 최근인 쪽, 둘 다 없으면 override(내 것)
   const map = new Map((base || []).map(e => [e.id, e]));
   (override || []).forEach(e => { const b = map.get(e.id); if (!b) { map.set(e.id, e); return; } const bu = b.updatedAt || '', eu = e.updatedAt || ''; map.set(e.id, (bu && eu) ? (bu > eu ? b : e) : (bu && !eu ? b : e)); });
@@ -271,8 +283,8 @@ const seedObj = normalize(SEED);
 seedObj.entries = seedObj.entries.map((e, i) => e.id ? e : Object.assign({ id: 'seed-' + i }, e));
 let stored = null;
 try { stored = normalize(JSON.parse(localStorage.getItem(LS_KEY))); } catch (e) {}
-if (stored) (stored.deleted || []).forEach(id => deletedIds.add(id));
-(seedObj.deleted || []).forEach(id => deletedIds.add(id));
+if (stored) { (stored.deleted || []).forEach(id => deletedIds.add(id)); (stored.restored || []).forEach(r => { if (r && r.id) restoredAt.set(r.id, r.at); }); (stored.trash || []).forEach(t => { if (t && t.id) trash.set(t.id, t); }); }
+mergeDeleted(seedObj);
 let data;
 if (!stored || !stored.entries.length) {
   data = mergeEntries(seedObj.entries, []);
@@ -283,7 +295,7 @@ if (!stored || !stored.entries.length) {
   if (!data.length) data = mergeEntries(seedObj.entries, []);
 }
 function save() {
-  try { localStorage.setItem(LS_KEY, JSON.stringify({ savedAt: new Date().toISOString(), entries: data, deleted: [...deletedIds].slice(-500) })); } catch (e) {}
+  try { localStorage.setItem(LS_KEY, JSON.stringify({ savedAt: new Date().toISOString(), entries: data, deleted: [...deletedIds].slice(-500), trash: trashList(), restored: restoredList() })); } catch (e) {}
 }
 save();
 
@@ -300,7 +312,7 @@ async function loadWebBaseline(quiet) {
   try {
     const r = await fetch(SHARE_URL + '?t=' + Date.now(), { cache: 'no-store' }); if (!r.ok) throw new Error('HTTP ' + r.status);
     const remote = normalize(await r.json());
-    (remote.deleted || []).forEach(id => deletedIds.add(id));
+    mergeDeleted(remote);
     data = mergeEntries(remote.entries, data); save(); renderAll();
     webBaselineAt = remote.savedAt;
     const t = remote.savedAt ? new Date(remote.savedAt).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) : '?';
@@ -327,7 +339,7 @@ async function mergeRemote() {
   if (txt && txt.trim()) {
     try {
       const remote = normalize(JSON.parse(txt));
-      (remote.deleted || []).forEach(id => deletedIds.add(id));
+      mergeDeleted(remote);
       data = mergeEntries(remote.entries, data);   // 원격 + 내 입력(내 것 우선) 병합
     } catch (e) {}
   }
@@ -379,7 +391,7 @@ async function syncToShared(isRetry) {
   try {
     await mergeRemote();   // 쓰기 직전 다른 사람 입력 먼저 병합 (덮어쓰기 방지)
     const w = await shareHandle.createWritable();
-    await w.write(JSON.stringify({ savedAt: new Date().toISOString(), entries: data, deleted: [...deletedIds].slice(-500) }));
+    await w.write(JSON.stringify({ savedAt: new Date().toISOString(), entries: data, deleted: [...deletedIds].slice(-500), trash: trashList(), restored: restoredList() }));
     await w.close();
     setDirty(false); retryCount = 0; clearTimeout(retryTimer);
     save(); renderAll();
@@ -657,11 +669,27 @@ function startEdit(id) {
 }
 function del(id) {
   const e = data.find(x => x.id === id);
-  if (!confirm('삭제할까요?\n' + (e ? e.date + ' ' + e.name : ''))) return;
-  deletedIds.add(id);
+  if (!confirm('삭제할까요?\n' + (e ? e.date + ' ' + e.name : '') + '\n(표 아래 「삭제한 기록」에서 되살릴 수 있습니다)')) return;
+  deletedIds.add(id); restoredAt.delete(id);
+  if (e) trash.set(id, Object.assign({}, e, { deletedAt: nowIso(), src: '결품보고' }));
   data = data.filter(x => x.id !== id);
-  save(); renderAll(); toast('삭제됨'); scheduleSync();
+  save(); renderAll(); toast('삭제됨 — 「삭제한 기록」에서 복원 가능'); scheduleSync();
 }
+function restoreDel(id) {
+  const t = trash.get(id); if (!t) return;
+  deletedIds.delete(id); restoredAt.set(id, nowIso()); trash.delete(id);
+  const e = Object.assign({}, t); delete e.deletedAt; delete e.src; e.updatedAt = nowIso();
+  data = mergeEntries(data.filter(x => x.id !== id), [e]);
+  save(); renderAll(); toast('복원됨'); scheduleSync();
+}
+function renderTrash() {
+  const box = $('trash-box'); if (!box) return; const list = trashList();
+  if (!list.length) { box.innerHTML = ''; box.style.display = 'none'; return; }
+  box.style.display = '';
+  box.innerHTML = '<div style="margin:10px 0 0;padding:10px 12px;border:1px dashed var(--line);border-radius:8px;font-size:13px"><b>삭제한 기록 ' + list.length + '건</b> <span style="color:var(--ink-3)">(팀 공유 · 집계·목록에서 뺀 기록, 복원하면 다시 들어갑니다)</span><div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:6px">' +
+    list.slice(0, 60).map(t => '<span style="display:inline-flex;align-items:center;gap:6px;padding:3px 8px;background:var(--bg-2, #f4f4f4);border-radius:6px"><span>' + escT(t.date || '') + ' ' + escT(t.name || '') + (t.mgr ? ' <span style="color:var(--ink-3)">· ' + escT(t.mgr) + '</span>' : '') + (t.shortQty ? ' <span style="color:var(--ink-3)">· ' + fmtN(t.shortQty) + '개</span>' : '') + (t.src === '결품현황' ? ' <span style="color:var(--ink-3)">· 결품현황에서 삭제</span>' : '') + '</span><button class="rowbtn" data-act="restore" data-id="' + escT(t.id) + '" title="목록으로 되살리기">복원</button></span>').join('') + '</div></div>';
+}
+document.addEventListener('click', e => { const b = e.target.closest('#trash-box button[data-act="restore"]'); if (!b) return; e.preventDefault(); restoreDel(b.dataset.id); });
 
 /* ---- filters ---- */
 function currentWeek() { return weekOf(todayStr()); }
@@ -795,7 +823,7 @@ function renderAll() {
   keep($('flt-type'), types, '유형 전체');
 
   const f = filtered();
-  $('flt-count').textContent = `${f.length}건 표시 / 전체 ${data.length}건`;
+  $('flt-count').textContent = `${f.length}건 표시 / 전체 ${data.length}건` + (trashList().length ? ` (삭제 ${trashList().length})` : ''); renderTrash();
 
   // KPI
   const cw = currentWeek();
@@ -923,7 +951,7 @@ $('btn-backup').addEventListener('click', async () => {
     return;
   }
   // 공유 미연결: 현재 데이터를 내장한 대시보드 HTML 파일로 저장 (열면 최신 데이터로 시작)
-  const payload = 'window.SEED_DATA = ' + JSON.stringify({ savedAt: new Date().toISOString(), entries: data, deleted: [...deletedIds].slice(-500) }) + ';';
+  const payload = 'window.SEED_DATA = ' + JSON.stringify({ savedAt: new Date().toISOString(), entries: data, deleted: [...deletedIds].slice(-500), trash: trashList(), restored: restoredList() }) + ';';
   const clone = document.documentElement.cloneNode(true);
   const sd = clone.querySelector('#seed-data');
   if (sd) sd.textContent = payload;
