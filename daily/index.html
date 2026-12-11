@@ -165,7 +165,12 @@ function indexShared(obj) { SHARED = {}; (obj && obj.entries || []).forEach(func
 function idbOpen() { return new Promise(function (res) { try { var rq = indexedDB.open('gyeolpum_share', 1); rq.onupgradeneeded = function () { rq.result.createObjectStore('kv'); }; rq.onsuccess = function () { res(rq.result); }; rq.onerror = function () { res(null); }; } catch (e) { res(null); } }); }
 function idbGet(key) { return idbOpen().then(function (db) { if (!db) return null; return new Promise(function (res) { var tx = db.transaction('kv', 'readonly'); var rq = tx.objectStore('kv').get(key); rq.onsuccess = function () { res(rq.result); }; rq.onerror = function () { res(null); }; }); }); }
 function idbPut(key, val) { return idbOpen().then(function (db) { if (!db) return; return new Promise(function (res) { var tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').put(val, key); tx.oncomplete = function () { res(); }; tx.onerror = function () { res(); }; }); }); }
-function ensurePermission(interactive) { if (!shareHandle) return Promise.resolve(false); return shareHandle.queryPermission({ mode: 'readwrite' }).then(function (p) { if (p === 'granted') return true; if (!interactive) return false; return shareHandle.requestPermission({ mode: 'readwrite' }).then(function (q) { return q === 'granted'; }); }).catch(function () { return false; }); }
+var permErr = '', permFail = 0;
+function ensurePermission(interactive) { if (!shareHandle) return Promise.resolve(false); permErr = ''; return shareHandle.queryPermission({ mode: 'readwrite' }).then(function (p) { if (p === 'granted') return true; if (!interactive) return false; return shareHandle.requestPermission({ mode: 'readwrite' }).then(function (q) { if (q !== 'granted') permErr = '허용을 누르지 않음(' + q + ')'; return q === 'granted'; }); }).catch(function (e) { permErr = (e && (e.name + ': ' + e.message)) || String(e); return false; }); }
+/* 파일은 골랐는데 쓰기 권한이 아직 없을 때: 버튼을 한 번 더 눌러야 브라우저가 권한을 물어본다 */
+function needAllow() { permFail++; shareState = '허용 필요'; var nm = shareHandle && shareHandle.name || '';
+  setShareStatus('공유파일 선택됨(' + nm + ') — 쓰기 허용이 아직 안 됨', false);
+  showBanner('① 파일 선택은 됐습니다(' + esc(nm) + '). ② 아래 버튼을 한 번 더 누르면 브라우저가 「변경사항 저장」을 허용할지 묻습니다 — 「허용」(또는 「방문할 때마다 허용」)을 눌러 주세요. 허용하면 미전송 ' + pendingCount() + '건이 바로 전송됩니다.' + (permFail > 1 && permErr ? ' <span class="sm">[원인: ' + esc(permErr) + ']</span>' : ''), '쓰기 허용하고 전송', connectShare, true); }
 function readShared() { return shareHandle.getFile().then(function (f) { return f.text(); }).then(function (t) { var o = JSON.parse(t || '{}'); if (!o.entries) o.entries = []; if (!o.deleted) o.deleted = []; if (!o.trash) o.trash = []; if (!o.restored) o.restored = []; return o; }); }
 /* 내 편집을 원격 데이터에 반영 — 같은 날짜·생활재번호가 있으면 그 건을 고치고(최근 수정 우선), 없으면 새 건으로 추가 */
 function applyPending(remote, pending, todayRows) {
@@ -200,14 +205,19 @@ function syncShared(isRetry) {
     });
   }).catch(function (e) {
     retryN++; shareState = '오류'; setShareStatus('공유 저장 실패(' + (e && e.message || e) + ') — 편집은 브라우저에 보관, ' + (retryN < 40 ? '30초 뒤 재시도' : '재시도 중단 · [📡 공유 연결] 다시 누르기'), false);
+    showBanner('⚠️ 공유파일에 쓰지 못했습니다 — ' + esc((e && (e.name + ': ' + e.message)) || String(e)) + ' · 편집은 이 PC에 보관 중이며 30초마다 다시 시도합니다. 계속되면 이 화면을 캡처해 보내 주세요.', '지금 다시 시도', connectShare, true);
     clearTimeout(retryT); if (retryN < 40) retryT = setTimeout(function () { syncShared(true); }, 30000); return false;
   });
 }
 function pickShare() {
   if (!window.showOpenFilePicker) { toast('이 브라우저(휴대폰 등)는 공유 저장을 지원하지 않습니다 — PC의 Edge/Chrome에서 열어 주세요. 편집은 이 브라우저에 보관됩니다.'); return Promise.resolve(); }
-  return window.showOpenFilePicker({ types: [{ description: '결품 공유데이터', accept: { 'application/json': ['.json'] } }] }).then(function (hs) { shareHandle = hs[0]; return idbPut('handle', shareHandle); }).then(function () { return ensurePermission(true); }).then(function (ok) { if (!ok) { setShareStatus('공유파일 권한이 거부되었습니다', false); return; } return syncShared(); }).catch(function (e) { if (e && e.name !== 'AbortError') setShareStatus('공유 연결 실패: ' + (e.message || e), false); });
+  return window.showOpenFilePicker({ types: [{ description: '결품 공유데이터', accept: { 'application/json': ['.json'] } }] }).then(function (hs) {
+    var h = hs[0];
+    if (h && h.name && h.name.indexOf('결품보고_공유데이터') < 0) { showBanner('⚠️ 다른 파일을 고르셨습니다(' + esc(h.name) + '). 공유서버(Z:) 결품 폴더의 「결품보고_공유데이터.json」을 골라 주세요.', '다시 선택', pickShare, true); return 'wrong'; }
+    shareHandle = h; idbPut('handle', shareHandle); /* 저장을 기다리지 않는다 — 기다리는 동안 클릭 유효시간이 지나면 권한 요청이 막힌다 */
+    return ensurePermission(true); }).then(function (ok) { if (ok === 'wrong') return; if (!ok) { needAllow(); return; } permFail = 0; return syncShared(); }).catch(function (e) { if (e && e.name !== 'AbortError') { setShareStatus('공유 연결 실패: ' + (e.message || e), false); showBanner('⚠️ 공유파일 연결 실패 — ' + esc((e && (e.name + ': ' + e.message)) || String(e)) + ' · 이 화면을 캡처해 팀장(가이)에게 보내 주세요.', '다시 시도', connectShare, true); } });
 }
-function connectShare() { if (shareHandle) return ensurePermission(true).then(function (ok) { if (ok) return syncShared(); return pickShare(); }); return pickShare(); }
+function connectShare() { if (shareHandle) return ensurePermission(true).then(function (ok) { if (ok) { permFail = 0; return syncShared(); } if (permFail >= 2) { permFail = 0; return pickShare(); } needAllow(); }); return pickShare(); }
 function loadWebCopy() { return fetch(SHARE_URL + '?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (o) { indexShared(o); refreshStatus(); render(); return true; }).catch(function () { refreshStatus(); return false; }); }
 function showBanner(msg, btnLabel, action, warn) { var b = $('share-banner'); if (!b) return; b.style.borderColor = warn ? 'var(--warn)' : ''; b.style.borderWidth = warn ? '2px' : ''; b.style.fontWeight = warn ? '700' : ''; b.innerHTML = '<span>' + msg + '</span>'; var btn = document.createElement('button'); btn.className = 'btn'; btn.textContent = btnLabel; btn.onclick = action; b.appendChild(btn); b.style.display = 'flex'; }
 function hideBanner() { var b = $('share-banner'); if (b) b.style.display = 'none'; }
