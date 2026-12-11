@@ -141,7 +141,14 @@ function isDeleted(k) { var p = PDEL[k]; if (p) return p.op === 'del'; return !!
 var shareHandle = null, shareState = '미연결', sharedAt = null, retryT = null, retryN = 0;
 /* 다른 페이지 안에 끼워져 열렸는지(이 경우 브라우저가 파일 쓰기 권한 요청을 막는다) */
 var EMBED = (function () { try { return window.top !== window.self; } catch (e) { return true; } })();
-var thirdParty = false;   // 권한 요청이 "third-party context"로 거절된 적이 있음
+var thirdParty = false;
+var INAPP = /Electron/i.test(navigator.userAgent || '');   // 프로그램에 내장된 브라우저 — 파일 쓰기 권한 창이 없어 공유 저장이 안 된다
+/* 진행 단계 표시 + 멈춤 감시 */
+var stage = '', stageT = null;
+function diag() { var ua = navigator.userAgent || ''; var br = ua.indexOf('Edg/') >= 0 ? 'Edge' : /Electron/i.test(ua) ? '프로그램 내장 브라우저' : ua.indexOf('Chrome/') >= 0 ? 'Chrome' : '기타 브라우저'; var v = parseInt((ua.split(br === 'Edge' ? 'Edg/' : br === 'Chrome' ? 'Chrome/' : 'Electron/')[1] || ''), 10) || '';
+  return br + ' ' + v + ' · ' + (EMBED ? '끼워진 화면' : '단독 창') + ' · ' + location.protocol + '//' + location.host + ' · 파일 ' + (shareHandle && shareHandle.name || '없음') + ' · 상태 ' + shareState + (permErr ? ' · ' + permErr : ''); }
+function setStage(t, hint) { stage = t; clearTimeout(stageT); if (!t) return; setShareStatus('⏳ ' + t, false);
+  stageT = setTimeout(function () { if (stage !== t) return; showBanner('⚠️ 「' + esc(t) + '」 단계에서 12초 넘게 멈춰 있습니다. ' + (hint || '') + ' <span class="sm">[진단: ' + esc(diag()) + ']</span> — 안 풀리면 이 화면을 캡처해 보내 주세요.', '다시 시도', connectShare, true); }, 12000); }   // 권한 요청이 "third-party context"로 거절된 적이 있음
 /* 다른 창에서 넘겨받은 미전송 편집(#gyimport=) 받기 — 같은 건은 더 최근 것을 남긴다 */
 (function () { try { var m = /[#&]gyimport=([^&]+)/.exec(location.hash || ''); if (!m) return; var o = JSON.parse(decodeURIComponent(m[1])); var n = 0;
   Object.keys(o.p || {}).forEach(function (k) { var c = PENDING[k]; if (!c || String(o.p[k].updatedAt || '') > String(c.updatedAt || '')) { PENDING[k] = o.p[k]; n++; } });
@@ -152,6 +159,7 @@ function openTop() { var u = transferUrl(), w = null; try { w = window.open(u, '
 function copyTransfer() { var u = transferUrl(); var done = function () { toast('주소를 복사했습니다 — Edge/Chrome 주소창에 붙여 넣고 Enter'); };
   if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(u).then(done, function () { window.prompt('아래 주소를 복사해 Edge/Chrome 주소창에 붙여 주세요', u); }); else window.prompt('아래 주소를 복사해 Edge/Chrome 주소창에 붙여 주세요', u); }
 function embedBanner() { var n = pendingCount();
+  if (INAPP && !EMBED) { showBanner('⚠️ 이 창은 프로그램에 내장된 브라우저라 공유서버 저장이 되지 않습니다' + (n ? ' (미전송 ' + n + '건은 이 창에만 있음)' : '') + '. [주소 복사]를 누른 뒤, 바탕화면의 Edge 또는 Chrome을 직접 열어 주소창에 붙여 넣고 Enter — 그 창에서 [공유파일 연결하고 전송]을 하면 저장됩니다.', '주소 복사', copyTransfer, true); return; }
   showBanner('⚠️ 이 화면은 다른 프로그램·페이지 안에 끼워져 열려 있어, 브라우저가 공유서버 저장을 막습니다' + (n ? ' (미전송 ' + n + '건은 이 화면에만 있음)' : '') + '. 「새 창에서 열고 전송」을 누르면 미전송분을 가지고 Edge/Chrome 새 창이 열립니다 — 그 창에서 [공유파일 연결]을 하면 저장됩니다. 새 창이 안 열리면 [주소 복사] 후 Edge/Chrome 주소창에 붙여 여세요.', '새 창에서 열고 전송', openTop, true);
   var b = $('share-banner'); if (b) { var c = document.createElement('button'); c.className = 'btn'; c.textContent = '주소 복사'; c.onclick = copyTransfer; b.appendChild(c); } }
 /* 웹 사본·공유파일에 이미 같은 내용으로 올라온 미전송 편집은 지운다(다른 창에서 전송을 마친 경우) */
@@ -187,7 +195,7 @@ function idbPut(key, val) { return idbOpen().then(function (db) { if (!db) retur
 var permErr = '', permFail = 0;
 function ensurePermission(interactive) { if (!shareHandle) return Promise.resolve(false); permErr = ''; return shareHandle.queryPermission({ mode: 'readwrite' }).then(function (p) { if (p === 'granted') return true; if (!interactive) return false; return shareHandle.requestPermission({ mode: 'readwrite' }).then(function (q) { if (q !== 'granted') permErr = '허용을 누르지 않음(' + q + ')'; return q === 'granted'; }); }).catch(function (e) { permErr = (e && (e.name + ': ' + e.message)) || String(e); if (/third-party/i.test(permErr)) thirdParty = true; return false; }); }
 /* 파일은 골랐는데 쓰기 권한이 아직 없을 때: 버튼을 한 번 더 눌러야 브라우저가 권한을 물어본다 */
-function needAllow() { if (EMBED || thirdParty) { shareState = '허용 필요'; setShareStatus('이 화면에서는 공유 저장 불가(다른 페이지 안에 끼워져 열림) — 새 창에서 열어 주세요', false); embedBanner(); return; } permFail++; shareState = '허용 필요'; var nm = shareHandle && shareHandle.name || '';
+function needAllow() { if (EMBED || thirdParty || INAPP) { shareState = '허용 필요'; setShareStatus('이 화면에서는 공유 저장 불가(다른 페이지 안에 끼워져 열림) — 새 창에서 열어 주세요', false); embedBanner(); return; } permFail++; shareState = '허용 필요'; var nm = shareHandle && shareHandle.name || '';
   setShareStatus('공유파일 선택됨(' + nm + ') — 쓰기 허용이 아직 안 됨', false);
   showBanner('① 파일 선택은 됐습니다(' + esc(nm) + '). ② 아래 버튼을 한 번 더 누르면 브라우저가 「변경사항 저장」을 허용할지 묻습니다 — 「허용」(또는 「방문할 때마다 허용」)을 눌러 주세요. 허용하면 미전송 ' + pendingCount() + '건이 바로 전송됩니다.' + (permFail > 1 && permErr ? ' <span class="sm">[원인: ' + esc(permErr) + ']</span>' : ''), '쓰기 허용하고 전송', connectShare, true); }
 function readShared() { return shareHandle.getFile().then(function (f) { return f.text(); }).then(function (t) { var o = JSON.parse(t || '{}'); if (!o.entries) o.entries = []; if (!o.deleted) o.deleted = []; if (!o.trash) o.trash = []; if (!o.restored) o.restored = []; return o; }); }
@@ -215,15 +223,17 @@ function syncShared(isRetry) {
   if (!shareHandle) return Promise.resolve(false);
   return ensurePermission(false).then(function (ok) {
     if (!ok) { shareState = '허용 필요'; showBanner('📡 공유파일 접근을 다시 허용해 주세요 (브라우저를 새로 열면 매번 필요). 허용하면 미전송 편집도 자동 전송됩니다.', '허용하고 재연결', connectShare); refreshStatus(); return false; }
+    setStage('공유파일 읽는 중', '공유서버(Z:) 연결이 느리거나 끊겼을 수 있습니다.');
     return readShared().then(function (remote) {
       var n = applyPending(remote, PENDING, allRowsRaw());
+      setStage(n ? '공유파일에 쓰는 중(' + n + '건)' : '', '다른 사람이 파일을 열어 두었거나 공유서버 쓰기 권한이 없을 수 있습니다.');
       if (!n) { indexShared(remote); shareState = '연결'; hideBanner(); refreshStatus(); render(); return true; }
       remote.savedAt = new Date().toISOString();
       return shareHandle.createWritable().then(function (w) { return w.write(JSON.stringify(remote)).then(function () { return w.close(); }); })
-        .then(function () { PENDING = {}; savePending(); PDEL = {}; savePDel(); retryN = 0; indexShared(remote); shareState = '연결'; hideBanner(); refreshStatus(); render(); toast('공유 저장 완료 — 결품보고 대시보드에도 반영됩니다'); return true; });
+        .then(function () { setStage(''); PENDING = {}; savePending(); PDEL = {}; savePDel(); retryN = 0; indexShared(remote); shareState = '연결'; hideBanner(); refreshStatus(); render(); toast('공유 저장 완료 — 결품보고 대시보드에도 반영됩니다'); return true; });
     });
   }).catch(function (e) {
-    retryN++; shareState = '오류'; setShareStatus('공유 저장 실패(' + (e && e.message || e) + ') — 편집은 브라우저에 보관, ' + (retryN < 40 ? '30초 뒤 재시도' : '재시도 중단 · [📡 공유 연결] 다시 누르기'), false);
+    setStage(''); retryN++; shareState = '오류'; setShareStatus('공유 저장 실패(' + (e && e.message || e) + ') — 편집은 브라우저에 보관, ' + (retryN < 40 ? '30초 뒤 재시도' : '재시도 중단 · [📡 공유 연결] 다시 누르기'), false);
     showBanner('⚠️ 공유파일에 쓰지 못했습니다 — ' + esc((e && (e.name + ': ' + e.message)) || String(e)) + ' · 편집은 이 PC에 보관 중이며 30초마다 다시 시도합니다. 계속되면 이 화면을 캡처해 보내 주세요.', '지금 다시 시도', connectShare, true);
     clearTimeout(retryT); if (retryN < 40) retryT = setTimeout(function () { syncShared(true); }, 30000); return false;
   });
@@ -234,15 +244,17 @@ function pickShare() {
     var h = hs[0];
     if (h && h.name && h.name.indexOf('결품보고_공유데이터') < 0) { showBanner('⚠️ 다른 파일을 고르셨습니다(' + esc(h.name) + '). 공유서버(Z:) 결품 폴더의 「결품보고_공유데이터.json」을 골라 주세요.', '다시 선택', pickShare, true); return 'wrong'; }
     shareHandle = h; idbPut('handle', shareHandle); /* 저장을 기다리지 않는다 — 기다리는 동안 클릭 유효시간이 지나면 권한 요청이 막힌다 */
-    return ensurePermission(true); }).then(function (ok) { if (ok === 'wrong') return; if (!ok) { needAllow(); return; } permFail = 0; return syncShared(); }).catch(function (e) { if (e && e.name !== 'AbortError') { setShareStatus('공유 연결 실패: ' + (e.message || e), false); showBanner('⚠️ 공유파일 연결 실패 — ' + esc((e && (e.name + ': ' + e.message)) || String(e)) + ' · 이 화면을 캡처해 팀장(가이)에게 보내 주세요.', '다시 시도', connectShare, true); } });
+    setStage('파일 선택됨 — 쓰기 허용 확인 중', '브라우저 창 위쪽(주소창 바로 아래)에 「변경사항을 저장하도록 허용」 물음이 떠 있으면 「허용」을 눌러 주세요. 물음이 안 보이면 [다시 시도].');
+    showBanner('파일을 선택했습니다(' + esc(h.name) + '). 브라우저 창 위쪽(주소창 바로 아래)에 「변경사항을 저장하도록 허용」 물음이 뜨면 「허용」(또는 「방문할 때마다 허용」)을 눌러 주세요.', '물음이 안 보이면 누르기', connectShare, true);
+    return ensurePermission(true); }).then(function (ok) { setStage(''); if (ok === 'wrong') return; if (!ok) { needAllow(); return; } permFail = 0; return syncShared(); }).catch(function (e) { if (e && e.name !== 'AbortError') { setShareStatus('공유 연결 실패: ' + (e.message || e), false); showBanner('⚠️ 공유파일 연결 실패 — ' + esc((e && (e.name + ': ' + e.message)) || String(e)) + ' · 이 화면을 캡처해 팀장(가이)에게 보내 주세요.', '다시 시도', connectShare, true); } });
 }
-function connectShare() { if (EMBED || thirdParty) { embedBanner(); if (EMBED) openTop(); return Promise.resolve(); } if (shareHandle) return ensurePermission(true).then(function (ok) { if (ok) { permFail = 0; return syncShared(); } if (permFail >= 2) { permFail = 0; return pickShare(); } needAllow(); }); return pickShare(); }
+function connectShare() { if (EMBED || thirdParty || INAPP) { embedBanner(); if (EMBED && !INAPP) openTop(); return Promise.resolve(); } if (shareHandle) return ensurePermission(true).then(function (ok) { if (ok) { permFail = 0; return syncShared(); } if (permFail >= 2) { permFail = 0; return pickShare(); } needAllow(); }); return pickShare(); }
 function loadWebCopy() { return fetch(SHARE_URL + '?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (o) { indexShared(o); if (prunePending() && !pendingCount()) hideBanner(); refreshStatus(); render(); return true; }).catch(function () { refreshStatus(); return false; }); }
 function showBanner(msg, btnLabel, action, warn) { var b = $('share-banner'); if (!b) return; b.style.borderColor = warn ? 'var(--warn)' : ''; b.style.borderWidth = warn ? '2px' : ''; b.style.fontWeight = warn ? '700' : ''; b.innerHTML = '<span>' + msg + '</span>'; var btn = document.createElement('button'); btn.className = 'btn'; btn.textContent = btnLabel; btn.onclick = action; b.appendChild(btn); b.style.display = 'flex'; }
 function hideBanner() { var b = $('share-banner'); if (b) b.style.display = 'none'; }
 /* 미전송 편집이 남아 있으면 계속 보이는 경고 띠(2026-12-11) */
 function warnUnsent() { var n = pendingCount(); if (!n || (shareHandle && shareState === '연결')) return;
-  if (EMBED || thirdParty) { embedBanner(); return; }
+  if (EMBED || thirdParty || INAPP) { embedBanner(); return; }
   if (!window.showOpenFilePicker) { showBanner('⚠️ 방금 고친 내용 ' + n + '건은 이 기기에만 저장돼 팀에 공유되지 않았습니다. 휴대폰·이 브라우저는 공유 저장을 지원하지 않습니다 — PC의 Edge/Chrome에서 입력해 주세요.', '확인', hideBanner, true); return; }
   showBanner('⚠️ 고친 내용 ' + n + '건이 아직 팀에 공유되지 않았습니다(이 PC에만 있음). 아래 버튼을 누르고 공유서버(Z:) 결품 폴더의 「결품보고_공유데이터.json」을 선택·허용하면 바로 전송됩니다. 브라우저가 물으면 「방문할 때마다 허용」을 고르세요.', shareHandle ? '허용하고 전송' : '공유파일 연결하고 전송', connectShare, true); }
 function toast(m) { var t = $('toast'); if (!t) return; t.textContent = m; t.style.opacity = '1'; clearTimeout(t._h); t._h = setTimeout(function () { t.style.opacity = '0'; }, 2600); }
@@ -282,7 +294,7 @@ $('btn-share').onclick = connectShare;
 (function () {
   idbGet('handle').then(function (h) {
     if (h && h.queryPermission) { shareHandle = h; return ensurePermission(false).then(function (ok) { if (ok) return syncShared(); return loadWebCopy().then(function () { shareState = '허용 필요'; showBanner('📡 공유파일 접근을 다시 허용해 주세요 — 허용하면 팀 입력이 바로 반영되고 내 편집도 전송됩니다.', '허용하고 재연결', connectShare); refreshStatus(); warnUnsent(); }); }); }
-    return loadWebCopy().then(function () { if (pendingCount()) { warnUnsent(); if (window.__gyImported > 0) toast('다른 화면의 미전송 ' + window.__gyImported + '건을 가져왔습니다 — [공유파일 연결하고 전송]을 눌러 주세요'); return; } if (EMBED) return; if (window.showOpenFilePicker) showBanner('📡 편집 내용을 팀과 공유하려면 공유서버(Z:)의 「결품보고_공유데이터.json」을 한 번만 선택해 주세요. (결품보고 대시보드에서 이미 연결했다면 허용만 하면 됩니다)', '공유파일 연결', connectShare); else showBanner('📱 이 브라우저는 공유 저장을 지원하지 않아 읽기·임시 편집만 됩니다. 팀 공유 입력은 PC Edge/Chrome에서.', '확인', hideBanner); });
+    return loadWebCopy().then(function () { if (pendingCount()) { warnUnsent(); if (window.__gyImported > 0) toast('다른 화면의 미전송 ' + window.__gyImported + '건을 가져왔습니다 — [공유파일 연결하고 전송]을 눌러 주세요'); return; } if (EMBED || INAPP) { if (INAPP) embedBanner(); return; } if (window.showOpenFilePicker) showBanner('📡 편집 내용을 팀과 공유하려면 공유서버(Z:)의 「결품보고_공유데이터.json」을 한 번만 선택해 주세요. (결품보고 대시보드에서 이미 연결했다면 허용만 하면 됩니다)', '공유파일 연결', connectShare); else showBanner('📱 이 브라우저는 공유 저장을 지원하지 않아 읽기·임시 편집만 됩니다. 팀 공유 입력은 PC Edge/Chrome에서.', '확인', hideBanner); });
   }).catch(function () { loadWebCopy(); });
   setInterval(function () { if (shareHandle && shareState === '연결') syncShared(); else if (!shareHandle) loadWebCopy(); }, 5 * 60 * 1000);
   window.addEventListener('focus', function () { if (shareHandle && shareState === '연결') syncShared(); });
