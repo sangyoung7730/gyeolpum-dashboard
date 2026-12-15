@@ -69,6 +69,11 @@
   #share-status { font-size:12px; font-weight:600; }
   #listtbl input, #listtbl select { font-family:inherit; font-size:12.5px; padding:4px 6px; border-radius:6px; border:1px solid var(--baseline); background:var(--page); color:var(--ink-1); max-width:100%; }
   tr.editing td { background:color-mix(in srgb, var(--warn) 10%, var(--surface-1)); white-space:normal; }
+  .datebar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:0 0 10px; font-size:12.5px; }
+  .datebar select { font-family:inherit; font-size:13px; font-weight:700; padding:6px 10px; border-radius:7px; border:1px solid var(--acc); background:var(--page); color:var(--ink-1); }
+  .chip { display:inline-block; padding:3px 10px; border-radius:999px; font-size:12px; font-weight:700; background:color-mix(in srgb, var(--acc) 14%, var(--surface-1)); color:var(--acc); cursor:pointer; }
+  #itemtbl td, #itemtbl th { font-size:13px; padding:6px 7px; } #itemtbl tbody tr { cursor:pointer; } #itemtbl tbody tr:hover td { background:color-mix(in srgb, var(--acc) 7%, var(--surface-1)); }
+  #itemtbl tr.sel td { background:color-mix(in srgb, var(--acc) 16%, var(--surface-1)); }
   #toast { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); background:var(--ink-1); color:var(--page); padding:9px 18px; border-radius:20px; font-size:12.5px; opacity:0; transition:opacity .2s; pointer-events:none; z-index:50; }
   @media (max-width:600px) { .viz-root { padding:14px 10px 40px; } .hd h1 { font-size:17px; } table { font-size:13px; } td, th { padding:6px 5px; } .card .val { font-size:19px; } }
 </style>
@@ -105,14 +110,23 @@
       <div class="chartbox"><h3>담당자별 결품 건수 · 수량</h3><div id="c-mgr"></div></div>
       <div class="chartbox"><h3>유형별 결품 건수</h3><div id="c-type"></div></div>
     </div>
+    <div class="chartbox" style="margin-top:14px"><h3>품목별 결품 현황 — 결품 횟수 상위 15품목 <span class="sm" id="item-sub"></span></h3><div id="c-item"></div>
+      <div class="tblwrap" style="max-height:380px;margin-top:8px"><table id="itemtbl"></table></div>
+      <p class="note">위 기간·월·날짜·담당·유형 선택에 따라 품목(생활재번호)별로 묶습니다. <b>결품 횟수</b> = 결품이 난 공급일 수 · <b>결품률</b> = 결품수량 ÷ 그 품목의 결품일 주문수량 합계. 품목 줄을 누르면 아래 「결품 내역」이 그 품목만 보이고, 다시 누르면 풀립니다. 「오늘」만 선택하면 오늘 결품 품목만 나오니 품목별 흐름은 「최근 30일」·「전체 누적」·월 선택으로 보세요.</p></div>
     <div class="chartbox" style="margin-top:14px"><h3>일자별 결품 품목 수 추이 (최근 30회 자동 보고)</h3><div id="c-hist"></div></div>
     <div class="chartbox" style="margin-top:14px"><h3>월별 결품 건수 추이 — 결품보고 기록 + 자동 수집 통합 (담당·유형 선택 반영)</h3><div id="c-month"></div></div>
   </section>
   <section class="panel">
     <h2>📋 결품 내역 <span class="sm" id="tbl-sub"></span></h2>
+    <div class="datebar kk-hide"><b>📅 날짜별 보기</b>
+      <button class="btn xs" id="d-prev" title="하루 전 기록">◀ 이전</button>
+      <select id="flt-date" title="날짜를 고르면 그 공급일의 결품 내역만 봅니다(위 분석도 그 날짜 기준으로 바뀝니다)"><option value="">날짜 선택 안 함</option></select>
+      <button class="btn xs" id="d-next" title="하루 뒤 기록">다음 ▶</button>
+      <button class="btn xs" id="d-clear">날짜 선택 풀기</button>
+      <span id="item-chip"></span></div>
     <div class="tblwrap"><table id="listtbl"></table></div>
     <div id="deleted-box" style="display:none"></div>
-    <p class="note"><b>삭제(🗑)</b> = 그 기록을 목록·집계·CSV에서 뺍니다(팀 공유파일의 삭제 목록에 들어가 결품보고 대시보드에서도 빠지며, 표 아래 「삭제한 기록」이나 결품보고 대시보드에서 복원). <b>과거 기록</b> = 결품보고 대시보드(팀 공유파일 결품보고_공유데이터.json)의 기록을 날짜·생활재번호 기준 1건으로 합쳐 함께 보여 줍니다(「전체 누적」 또는 월 선택). 자동 수집(11/4~)과 겹치는 건은 자동 수집 수량에 팀이 넣은 담당·사유·대책을 덮어 1건으로 셉니다. · <b>주문·결품</b> = ERP U_결품사유조회(연합) 배송일 기준 축수산팀 행(결품이 있는 주문만 집계된 화면) · <b>유형</b> = 사유 글귀로 자동분류(결품보고 대시보드와 같은 규칙, 담당 확인 필요) · <b>편집</b> = ✏️로 담당·유형·사유·입고예정일·대책을 고치면 팀 공유파일(결품보고 대시보드와 같은 파일)에 저장되고 「팀 입력」으로 표시 · <b>사유</b> = ERP 결품사유, 비어 있으면 WMS 결품 메모(WMS 표시) · <b>대책/예정</b>은 결품보고 대시보드에서 담당이 입력합니다(여기엔 자동 보고 시점의 값만). <b>생산지·담당</b>은 생활재 마스터(매일 06:40 갱신) 기준.</p>
+    <p class="note"><b>날짜별 보기</b> = 날짜를 고르면 그 공급일의 결품 내역만 나오고 위 분석도 그 날짜 기준으로 바뀝니다(◀ ▶로 하루씩 이동, 「날짜 선택 풀기」나 기간 단추로 되돌림). <b>삭제(🗑)</b> = 그 기록을 목록·집계·CSV에서 뺍니다(팀 공유파일의 삭제 목록에 들어가 결품보고 대시보드에서도 빠지며, 표 아래 「삭제한 기록」이나 결품보고 대시보드에서 복원). <b>과거 기록</b> = 결품보고 대시보드(팀 공유파일 결품보고_공유데이터.json)의 기록을 날짜·생활재번호 기준 1건으로 합쳐 함께 보여 줍니다(「전체 누적」 또는 월 선택). 자동 수집(11/4~)과 겹치는 건은 자동 수집 수량에 팀이 넣은 담당·사유·대책을 덮어 1건으로 셉니다. · <b>주문·결품</b> = ERP U_결품사유조회(연합) 배송일 기준 축수산팀 행(결품이 있는 주문만 집계된 화면) · <b>유형</b> = 사유 글귀로 자동분류(결품보고 대시보드와 같은 규칙, 담당 확인 필요) · <b>편집</b> = ✏️로 담당·유형·사유·입고예정일·대책을 고치면 팀 공유파일(결품보고 대시보드와 같은 파일)에 저장되고 「팀 입력」으로 표시 · <b>사유</b> = ERP 결품사유, 비어 있으면 WMS 결품 메모(WMS 표시) · <b>대책/예정</b>은 결품보고 대시보드에서 담당이 입력합니다(여기엔 자동 보고 시점의 값만). <b>생산지·담당</b>은 생활재 마스터(매일 06:40 갱신) 기준.</p>
   </section>
 </div></div>
 <div id="toast"></div>
@@ -346,14 +360,15 @@ var opt = function (id, vals) { var s = $(id); vals.forEach(function (v) { var o
 opt('flt-month', Array.from(new Set(allRows.map(function (r) { return r.date.slice(0, 7); }))).sort().reverse());
 opt('flt-mgr', Array.from(new Set(allRows.map(function (r) { return r.mgr || '미지정'; }))).sort());
 opt('flt-type', Array.from(new Set(allRows.map(function (r) { return r.type || '미분류'; }))).sort());
-function basePool() { var mo = $('flt-month').value; if (!mo) return pool(); return allRowsRaw().filter(function (r) { return r.date.slice(0, 7) === mo; }); }
-function filtered() { var m = $('flt-mgr').value, t = $('flt-type').value; return basePool().map(ov).filter(function (r) { if (typeof isDeleted === 'function' && isDeleted(keyOf(r))) return false; if (m && (r.mgr || '미지정') !== m) return false; if (t && (r.type || '미분류') !== t) return false; return true; }); }
+var itemNo = '';
+function basePool() { var dt = $('flt-date').value; if (dt) return allRowsRaw().filter(function (r) { return r.date === dt; }); var mo = $('flt-month').value; if (!mo) return pool(); return allRowsRaw().filter(function (r) { return r.date.slice(0, 7) === mo; }); }
+function filtered(skipItem) { var m = $('flt-mgr').value, t = $('flt-type').value; return basePool().map(ov).filter(function (r) { if (typeof isDeleted === 'function' && isDeleted(keyOf(r))) return false; if (!skipItem && itemNo && String(r.no) !== itemNo) return false; if (m && (r.mgr || '미지정') !== m) return false; if (t && (r.type || '미분류') !== t) return false; return true; }); }
 
 /* 차트 */
 function hbar(id, data, o) {
-  o = o || {}; var W = 520, rowH = 22, L = 120, H = Math.max(40, data.length * rowH + 8);
+  o = o || {}; var W = o.W || 520, rowH = 22, L = o.L || 120, H = Math.max(40, data.length * rowH + 8);
   var mx = Math.max.apply(null, data.map(function (d) { return d.v; }).concat([1]));
-  var g = data.map(function (d, i) { var y = 4 + i * rowH, w = (W - L - 60) * d.v / mx;
+  var g = data.map(function (d, i) { var y = 4 + i * rowH, w = (W - L - (o.R || 60)) * d.v / mx;
     return '<text x="' + (L - 6) + '" y="' + (y + 15) + '" text-anchor="end" font-size="12" fill="currentColor">' + esc(d.label) + '</text>' +
       '<rect x="' + L + '" y="' + y + '" width="' + Math.max(w, 1).toFixed(1) + '" height="' + (rowH - 6) + '" rx="3" fill="' + (o.color || 'var(--acc)') + '"><title>' + (o.tip ? o.tip(d) : d.v) + '</title></rect>' +
       '<text x="' + (L + w + 6).toFixed(1) + '" y="' + (y + 15) + '" font-size="12" fill="currentColor">' + (o.vfmt ? o.vfmt(d) : d.v) + '</text>'; }).join('');
@@ -369,12 +384,41 @@ function vbar(id, labels, vals, o) {
     g += '<text x="' + (x + bw / 2).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="middle" font-size="11" fill="var(--ink-2)">' + labels[i] + '</text>'; });
   $(id).innerHTML = '<svg viewBox="0 0 ' + W + ' ' + H + '" style="color:var(--ink-1)">' + g + '</svg>';
 }
+var WDK = '일월화수목금토';
+function fillDates() {
+  var sel = $('flt-date'), cur = sel.value, cnt = {};
+  hist.forEach(function (h) { cnt[h.공급일] = cnt[h.공급일] || 0; });
+  allRowsRaw().map(ov).forEach(function (r) { if (typeof isDeleted === 'function' && isDeleted(keyOf(r))) return; cnt[r.date] = (cnt[r.date] || 0) + 1; });
+  var ds = Object.keys(cnt).sort().reverse();
+  sel.innerHTML = '<option value="">날짜 선택 안 함 (기록 ' + ds.length + '일)</option>' + ds.map(function (d) { return '<option value="' + d + '">' + d.slice(2, 4) + '.' + md(d) + '(' + WDK[new Date(d + 'T00:00:00Z').getUTCDay()] + ') · ' + (cnt[d] ? cnt[d] + '건' : '결품 없음') + '</option>'; }).join('');
+  sel.value = cnt[cur] != null ? cur : '';
+  return ds;
+}
+function stepDate(n) { var ds = fillDates(), sel = $('flt-date'), i = ds.indexOf(sel.value); i = i < 0 ? (n < 0 ? 0 : -1) : i - n; if (i < 0 || i >= ds.length) return; sel.value = ds[i]; render(); }
+function renderItems() {
+  var fi = filtered(true), a = {};
+  fi.forEach(function (r) { var k = String(r.no), o = a[k] = a[k] || { no: k, name: r.name, mgr: r.mgr || '미지정', d: {}, q: 0, oq: 0, last: '', ty: {} };
+    o.d[r.date] = 1; o.q += (+r.shortQty || 0); o.oq += (+r.orderQty || 0); if (r.date >= o.last) { o.last = r.date; o.name = r.name || o.name; o.mgr = r.mgr || o.mgr; } var ty = r.type || '미분류'; o.ty[ty] = (o.ty[ty] || 0) + 1; });
+  var list = Object.keys(a).map(function (k) { var o = a[k]; o.v = Object.keys(o.d).length; o.top = Object.keys(o.ty).sort(function (x, y) { return o.ty[y] - o.ty[x]; })[0]; return o; })
+    .sort(function (x, y) { return y.v - x.v || y.q - x.q; });
+  $('item-sub').textContent = list.length + '품목 · ' + fi.length + '건 · 결품 ' + fmtN(sum(fi, 'shortQty')) + '개';
+  var cut = function (s) { s = String(s || ''); return s.length > 21 ? s.slice(0, 20) + '…' : s; };
+  hbar('c-item', list.slice(0, 15).map(function (o) { return { label: cut(o.name), v: o.v, q: o.q, o: o }; }), { W: 1040, L: 270, R: 120, color: 'var(--down)', vfmt: function (d) { return d.v + '회 · ' + fmtN(d.q) + '개'; }, tip: function (d) { return d.o.no + ' ' + d.o.name + ' · ' + d.v + '회 · 결품 ' + fmtN(d.q) + '개 · 최근 ' + d.o.last; } });
+  $('itemtbl').innerHTML = '<thead><tr><th style="cursor:default">순위</th><th class="l" style="cursor:default">생활재</th><th class="l" style="cursor:default">담당</th><th style="cursor:default">결품 횟수</th><th style="cursor:default">결품수량</th><th style="cursor:default">주문수량</th><th style="cursor:default">결품률</th><th class="l" style="cursor:default">최근 결품일</th><th class="l" style="cursor:default">주된 유형</th></tr></thead><tbody>' +
+    (list.map(function (o, i) { return '<tr data-no="' + esc(o.no) + '"' + (itemNo === o.no ? ' class="sel"' : '') + '><td>' + (i + 1) + '</td><td class="l nm"><b>' + esc(o.name) + '</b> <span class="sm">' + esc(o.no) + '</span></td><td class="l dim nw">' + esc(o.mgr) + '</td><td><b>' + o.v + '</b>회</td><td><b style="color:var(--down)">' + fmtN(o.q) + '</b></td><td>' + fmtN(o.oq) + '</td><td>' + pct(o.q, o.oq) + '</td><td class="l dim nw">' + o.last + '</td><td class="l dim">' + esc(o.top) + (Object.keys(o.ty).length > 1 ? ' <span class="sm">외 ' + (Object.keys(o.ty).length - 1) + '</span>' : '') + '</td></tr>'; }).join('') || '<tr><td colspan="9" class="l dim" style="padding:14px">해당 없음</td></tr>') + '</tbody>';
+  Array.prototype.forEach.call(document.querySelectorAll('#itemtbl tbody tr[data-no]'), function (tr) { tr.onclick = function () { itemNo = itemNo === tr.dataset.no ? '' : tr.dataset.no; render(); if (itemNo) $('listtbl').scrollIntoView({ behavior: 'smooth', block: 'start' }); }; });
+  var sel = itemNo && a[itemNo];
+  if (itemNo && !sel) itemNo = '';
+  $('item-chip').innerHTML = sel ? '<span class="chip" id="item-clear" title="눌러서 품목 선택 풀기">품목: ' + esc(sel.name) + ' ✕</span>' : '';
+  if (sel) $('item-clear').onclick = function () { itemNo = ''; render(); };
+}
 function render() {
-  var f = filtered();
-  var mo = $('flt-month').value, nd = {}; f.forEach(function (r) { nd[r.date] = 1; });
-  $('flt-count').textContent = f.length + '건 표시' + (mo ? ' (' + mo + ' 한 달)' : days >= 999 ? ' (전체 누적 · 결품 발생 ' + Object.keys(nd).length + '일)' : days > 1 ? ' (최근 ' + days + '일)' : '');
+  fillDates(); renderItems();
+  var f = filtered(), dtSel = $('flt-date').value;
+  var mo = dtSel ? '' : $('flt-month').value, nd = {}; f.forEach(function (r) { nd[r.date] = 1; });
+  $('flt-count').textContent = f.length + '건 표시' + (itemNo ? ' · 품목 1개 선택' : '') + (dtSel ? ' (' + md(dtSel) + ' 하루)' : mo ? ' (' + mo + ' 한 달)' : days >= 999 ? ' (전체 누적 · 결품 발생 ' + Object.keys(nd).length + '일)' : days > 1 ? ' (최근 ' + days + '일)' : '');
   var delN = basePool().filter(function (r) { return typeof isDeleted === 'function' && isDeleted(keyOf(r)); }).length; if (delN) $('flt-count').textContent += ' · 삭제 ' + delN + '건'; if (typeof renderDeleted === 'function') renderDeleted();
-  $('tbl-sub').textContent = !mo && days === 1 ? md(R.공급일) + ' 공급분 ' + f.length + '건' : f.length + '건 · ' + fmtN(sum(f, 'shortQty')) + '개';
+  $('tbl-sub').textContent = dtSel ? md(dtSel) + '(' + WDK[new Date(dtSel + 'T00:00:00Z').getUTCDay()] + ') 공급분 ' + f.length + '건 · ' + fmtN(sum(f, 'shortQty')) + '개' : !mo && days === 1 ? md(R.공급일) + ' 공급분 ' + f.length + '건' : f.length + '건 · ' + fmtN(sum(f, 'shortQty')) + '개';
   var agg = function (key, dflt) { var a = {}; f.forEach(function (r) { var k = r[key] || dflt; a[k] = a[k] || { v: 0, q: 0 }; a[k].v++; a[k].q += (+r.shortQty || 0); });
     return Object.keys(a).map(function (k) { return { label: k, v: a[k].v, q: a[k].q }; }).sort(function (x, y) { return y.v - x.v; }); };
   hbar('c-mgr', agg('mgr', '미지정'), { vfmt: function (r) { return r.v + '건 · ' + fmtN(r.q) + '개'; }, tip: function (r) { return r.v + '건 · 결품 ' + fmtN(r.q) + '개'; } });
@@ -390,7 +434,7 @@ function render() {
   var TH = function (k, label, cls) { return '<th' + (cls ? ' class="' + cls + '"' : '') + ' data-sort="' + k + '" title="클릭하여 정렬">' + label + ' ' + arrow(k) + '</th>'; };
   var trs = sorted.map(function (e0) {
     var e = e0, ek = keyOf(e), ed = editingKey === ek, EC = ed ? editRowCells(e) : null;
-    return '<tr class="' + (e.date === R.공급일 ? 'today' : '') + (ed ? ' editing' : '') + '" data-ek="' + ek + '">' + editCell(e) +
+    return '<tr class="' + (e.date === R.공급일 && !dtSel ? 'today' : '') + (ed ? ' editing' : '') + '" data-ek="' + ek + '">' + editCell(e) +
       '<td class="l dim">' + md(e.date) + '<br><span class="sm">' + e.week + '주</span></td>' +
       (ed ? EC.mgr : '<td class="l dim nw">' + esc(e.mgr || '-') + '</td>') +
       '<td class="l nm"><b>' + esc(e.name) + '</b> <span class="sm">' + e.no + '</span></td>' +
@@ -402,8 +446,9 @@ function render() {
   $('listtbl').innerHTML = '<thead><tr><th class="l" style="cursor:default">편집</th>' + TH('date', '날짜', 'l') + TH('mgr', '담당', 'l') + TH('name', '생활재', 'l') + TH('orderQty', '주문') + TH('shortQty', '결품') + TH('rate', '결품률') + TH('reason', '사유', 'l') + TH('action', '대책/예정', 'l') + TH('origin', '생산지', 'l') + '</tr></thead><tbody>' + (trs || '<tr><td colspan="10" class="l dim" style="padding:18px">결품이 없습니다 👍</td></tr>') + '</tbody>';
   Array.prototype.forEach.call(document.querySelectorAll('#listtbl th[data-sort]'), function (th) { th.onclick = function () { var k = th.dataset.sort; if (sortKey === k) sortDir = -sortDir; else { sortKey = k; sortDir = -1; } render(); }; });
 }
-Array.prototype.forEach.call(document.querySelectorAll('.ctg'), function (b) { b.onclick = function () { Array.prototype.forEach.call(document.querySelectorAll('.ctg'), function (x) { x.classList.remove('on'); }); b.classList.add('on'); days = +b.dataset.f; render(); }; });
-['flt-month', 'flt-mgr', 'flt-type'].forEach(function (id) { $(id).onchange = render; });
+Array.prototype.forEach.call(document.querySelectorAll('.ctg'), function (b) { b.onclick = function () { Array.prototype.forEach.call(document.querySelectorAll('.ctg'), function (x) { x.classList.remove('on'); }); b.classList.add('on'); days = +b.dataset.f; $('flt-date').value = ''; render(); }; });
+['flt-month', 'flt-mgr', 'flt-type', 'flt-date'].forEach(function (id) { $(id).onchange = render; });
+$('d-prev').onclick = function () { stepDate(-1); }; $('d-next').onclick = function () { stepDate(1); }; $('d-clear').onclick = function () { $('flt-date').value = ''; render(); }; $('flt-month').onchange = function () { $('flt-date').value = ''; render(); };
 
 /* 내보내기 — 결품보고 대시보드와 같은 CSV 열 · 엑셀 양식 TSV 열 순서 */
 function csvRows() {
