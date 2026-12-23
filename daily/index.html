@@ -429,11 +429,11 @@ function render() {
   (function () { var one = dtSel || (!mo && days === 1 ? R.공급일 : ''), filt = $('flt-mgr').value || $('flt-type').value || itemNo, h = '';
     var pc = function (a, b) { return b ? (a / b * 100).toFixed(1) + '%' : '-'; };
     if (filt) h = '';
-    else if (one) { var S = SUPPLY[one]; h = S ? '총 결품율 <b style="font-size:17px;color:var(--down)">' + pc(itemN, S.n) + '</b> <span class="sm">(축수산팀 공급 품목 ' + fmtN(S.n) + '개 중 ' + fmtN(itemN) + '개 · 수량 기준 ' + pc(sum(f, 'shortQty'), S.q) + ' = 주문 ' + fmtN(S.q) + '개 중 ' + fmtN(sum(f, 'shortQty')) + '개)</span>' : '총 결품율 <span class="sm">주문 자료 없음(미확인)</span>'; }
+    else if (one) { var S = SUPPLY[one]; h = S ? '팀 전체 결품율 <b style="font-size:17px;color:var(--down)">' + pc(itemN, S.n) + '</b> <span class="sm">(축수산팀 공급 품목 ' + fmtN(S.n) + '개 중 ' + fmtN(itemN) + '개 · 수량 기준 ' + pc(sum(f, 'shortQty'), S.q) + ' = 주문 ' + fmtN(S.q) + '개 중 ' + fmtN(sum(f, 'shortQty')) + '개)</span>' : '팀 전체 결품율 <span class="sm">주문 자료 없음(미확인)</span>'; }
     else { var lo = ''; if (!mo && days < 999) { var d0 = new Date(R.공급일 + 'T00:00:00Z'); d0.setUTCDate(d0.getUTCDate() - (days - 1)); lo = d0.toISOString().slice(0, 10); }
       var ds = Object.keys(SUPPLY).filter(function (d) { return mo ? d.slice(0, 7) === mo : (!lo || d >= lo) && d <= R.공급일; });
       var sn = 0, sq = 0; ds.forEach(function (d) { sn += SUPPLY[d].n; sq += SUPPLY[d].q; }); var ff = f.filter(function (r) { return SUPPLY[r.date] && ds.indexOf(r.date) >= 0; });
-      h = ds.length ? '총 결품율 <b style="font-size:17px;color:var(--down)">' + pc(ff.length, sn) + '</b> <span class="sm">(주문 자료가 있는 ' + ds.length + '일 · 공급 품목 연 ' + fmtN(sn) + '개 중 결품 ' + fmtN(ff.length) + '건 · 수량 기준 ' + pc(sum(ff, 'shortQty'), sq) + ')</span>' : '총 결품율 <span class="sm">주문 자료 없음(미확인)</span>'; }
+      h = ds.length ? '팀 전체 결품율 <b style="font-size:17px;color:var(--down)">' + pc(ff.length, sn) + '</b> <span class="sm">(주문 자료가 있는 ' + ds.length + '일 · 공급 품목 연 ' + fmtN(sn) + '개 중 결품 ' + fmtN(ff.length) + '건 · 수량 기준 ' + pc(sum(ff, 'shortQty'), sq) + ')</span>' : '팀 전체 결품율 <span class="sm">주문 자료 없음(미확인)</span>'; }
     if (h) totalHtml += ' &nbsp;·&nbsp; ' + h; })();
   var agg = function (key, dflt) { var a = {}; f.forEach(function (r) { var k = r[key] || dflt; a[k] = a[k] || { v: 0, q: 0 }; a[k].v++; a[k].q += (+r.shortQty || 0); });
     return Object.keys(a).map(function (k) { return { label: k, v: a[k].v, q: a[k].q }; }).sort(function (x, y) { return y.v - x.v; }); };
